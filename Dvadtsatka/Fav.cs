@@ -48,9 +48,10 @@ internal sealed class FavSettings
     public bool Open(Fav f)
     {
         string what = f.Site ? f.Target : "shell:AppsFolder\\" + f.Target; if (f.Site && Address(f.Target) is null) return false;
-        try { if (Opener is { } o) { if (!o(what)) return false; } else Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })?.Dispose(); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException) { return false; } f.Used++; return true;
+        try { if (Opener is { } o) { if (!o(what)) return false; } else if (Apart) throw new NotSupportedException("a self-test must not open " + what); else Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })?.Dispose(); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException) { return false; } f.Used++; return true;
     }
-    [System.Text.Json.Serialization.JsonIgnore] internal Func<string, bool>? Opener { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] internal Func<string, bool>? Opener { get; set; } /// <summary>In the self-tests nothing is really opened, even when a check forgets its Opener.</summary>
+    internal static bool Apart;
 }
 
 /// <summary>The programs that Windows shows in its own start menu, and their pictures. Everything slow runs on a thread of its own.</summary>

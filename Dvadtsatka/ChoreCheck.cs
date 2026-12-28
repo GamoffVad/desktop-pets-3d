@@ -26,10 +26,16 @@ internal static class ChoreCheck
             {
                 float ready = -1, end = -1, now = 0; int times = 0, worst = 0, i = 0; var words = new HashSet<string>(); var cells = new List<byte[]>(); b.Work(c, at, () => { times++; if (ready < 0) ready = now; });
                 for (; now < sec; i++, now = i / 60f) { if (free > 0 && now >= free && now - 1 / 60f < free) b.Work(Chore.Release, null, null); if (type && i % 9 == 0) b.Typed(1); b.Step(1 / 60f, new(960 + 40 * MathF.Sin(now), 420)); words.Add(Text(b)); if (b.State is "calm" or "" || !IsWork(b.State)) { if (end < 0 && now > .3f) end = now; } if (film is not null && i % 4 == 0) { Draw(b); worst = Math.Max(worst, Border()); if (i % (int)(sec * 60 / 18 / 4 * 4) < 4 && cells.Count < 18) cells.Add([.. px]); } }
-                if (film is not null) { Sheet("chore_" + film, cells, 6); Say(worst < 16, $"{film}: light at the frame {worst} of 255"); } return (ready, times, words, end, b.Position.X);
+                if (film is not null) { Sheet($"chore_{who}_{film}", cells, 6); Say(worst < 16, $"{film}: light at the frame {worst} of 255"); } return (ready, times, words, end, b.Position.X);
             }
             bool IsWork(string s) => s is "Take" or "Bring" or "Soon" or "Found" or "Chest" or "Offer" or "Cheer" or "Hold" or "Point" or "Wave" or "Clap";
 
+            // the fan of favourites: a hand goes up to the side where the fan is, the light comes from it, and it goes down when the fan is closed
+            foreach (var (name, dx, dy) in new[] { ("up", 0, -200), ("left", -200, -40), ("right", 200, -40), ("down", 90, 190), ("down_left", -120, 160) })
+            {
+                var b = New(31); var rest = b.Source - b.Position; var p = Play(b, Chore.Fan, b.Position + new Vector2(dx, dy), 0, 3, $"fan_{name}"); var up = b.Source - b.Position; bool box = who == "rover"; Say(box ? up.Y > -120 : up.Y < rest.Y + (who == "robot" ? 40 : -20) && MathF.Abs(up.X) > 25 && (dx >= -60 || up.X < 0) && (dx <= 60 || up.X > 0), $"fan {name}: the light goes {rest:0} -> {up:0}"); var body = b.Body; Say(b.Source.X > body.L - 40 && b.Source.X < body.R + 40 && b.Source.Y > body.T - 40, $"fan {name}: the light {b.Source:0} is at the body {body.L:0} {body.T:0} {body.R:0} {body.B:0}");
+                float far = 0; var was = b.Source; for (int i = 0; i < 60 * 160; i++) { b.Step(1 / 60f, new(960, 420)); if (who == "robot" && i < 900) Draw(b); if (i > 60) far = Math.Max(far, (b.Source - was).Length()); was = b.Source; } Say(far < 6 && (who == "rover" || IsWork(b.State)), $"fan {name}: held for 160 s, {b.State}, the light never jumps: {far:0.0}"); b.Work(Chore.Release, null, null); for (int i = 0; i < 90; i++) b.Step(1 / 60f, new(960, 420)); Say(!IsWork(b.State), $"fan {name}: let go: {b.State}");
+            }
             if (who == "rover")
             {
                 var b = New(1); var p = Play(b, Chore.Take, null, 0, 4, "take"); Say(p.Words.Contains("ПРИНЯТО") && p.End is > 2.5f and < 3.8f, $"a note goes into the box, {p.End:0.0} s");

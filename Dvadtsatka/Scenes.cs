@@ -1,7 +1,7 @@
 using System.Numerics;
 namespace Dvadtsatka;
 
-internal enum Scene { Wave, Dance, Flip, Barrel, Stretch, Sneeze, Look, Juggle, Read, Balloon, Umbrella, Lens, Butterfly, Peek, Perch, Hiccup, Tag, Shiver, Yes, No, Tickle, Purr, Nod, Dizzy, Type, Bumped, Clap, Together }
+internal enum Scene { Wave, Dance, Flip, Barrel, Stretch, Sneeze, Look, Juggle, Read, Balloon, Umbrella, Lens, Butterfly, Peek, Perch, Hiccup, Tag, Shiver, Yes, No, Tickle, Purr, Nod, Dizzy, Type, Bumped, Clap, Together, /* an arm up, light in the hand */ Hold }
 
 /// <summary>Scenes: short pieces the pet plays by itself. Each adds turns to the bones, so the look, the breathing and the springs go on underneath.</summary>
 internal sealed partial class Brain
@@ -12,7 +12,7 @@ internal sealed partial class Brain
         (Scene.Wave, "Привет", 2.8f, 1), (Scene.Dance, "Танец", 8, 1.6f), (Scene.Flip, "Сальто", 1.7f, .8f), (Scene.Barrel, "Бочка", 1.6f, .6f), (Scene.Stretch, "Потянуться", 3.4f, .8f), (Scene.Sneeze, "Чихнуть", 2.9f, .7f),
         (Scene.Look, "Оглядеться", 5.2f, 1.2f), (Scene.Juggle, "Чеканка", 7, 1.4f), (Scene.Read, "Книга", 13, 1.5f), (Scene.Balloon, "Шарик", 10, 1.3f), (Scene.Umbrella, "Зонтик", 10, 1.3f),
         (Scene.Lens, "Лупа", 8.5f, 1.3f), (Scene.Butterfly, "Бабочка", 13, 1.5f), (Scene.Peek, "Прятки", 9.5f, 1.1f), (Scene.Perch, "На окне", 16, 1.2f), (Scene.Hiccup, "Икота", 3.2f, .6f), (Scene.Tag, "Догонялки", 12, .7f), (Scene.Shiver, "Помехи", 1.9f, .4f),
-        (Scene.Yes, "", 1.5f, 0), (Scene.No, "", 1.5f, 0), (Scene.Tickle, "", 1.8f, 0), (Scene.Purr, "", 2.6f, 0), (Scene.Nod, "", 6.5f, 0), (Scene.Dizzy, "", 3.6f, 0), (Scene.Type, "Печать", 7, 0), (Scene.Bumped, "", 2.2f, 0), (Scene.Clap, "", 2.4f, 0), (Scene.Together, "", 1, 0),
+        (Scene.Yes, "", 1.5f, 0), (Scene.No, "", 1.5f, 0), (Scene.Tickle, "", 1.8f, 0), (Scene.Purr, "", 2.6f, 0), (Scene.Nod, "", 6.5f, 0), (Scene.Dizzy, "", 3.6f, 0), (Scene.Type, "Печать", 7, 0), (Scene.Bumped, "", 2.2f, 0), (Scene.Clap, "", 2.4f, 0), (Scene.Together, "", 1, 0), (Scene.Hold, "", 3, 0),
     ];
     private static float LengthOf(Scene s) => Book.First(b => b.Scene == s).Length;
 
@@ -68,7 +68,7 @@ internal sealed partial class Brain
         desk += ((scene == Scene.Type ? -40 * side : 0) - desk) * (1 - MathF.Exp(-dt * 5)); // at the invisible desk the pet sits half turned, so that the hands are seen
         if (leaving is { } old) { leaveWeight -= dt * 3.6f; leftAt += dt; if (leaveWeight <= 0) leaving = null; else if (scene is null) Act(old, leftAt, leaveWeight * leaveWeight * (3 - 2 * leaveWeight), 0, false); }
         if (scene is not { } s) return; if (Dragged) { EndScene(); return; } if (s == Scene.Together) { Together(dt); return; }
-        at += dt; float len = LengthOf(s); if (s == Scene.Type) { typedFor = Math.Max(typedFor, demo ? 0 : at + 2.2f - (Pose.Time - lastKey)); len = Math.Max(typedFor, 1.2f); }
+        at += dt; float len = LengthOf(s); if (s == Scene.Hold && fanned) len = Math.Min(600, letAt + .4f); if (s == Scene.Type) { typedFor = Math.Max(typedFor, demo ? 0 : at + 2.2f - (Pose.Time - lastKey)); len = Math.Max(typedFor, 1.2f); }
         if (at >= len) { EndScene(); return; } Act(s, at, Smooth(0, .25f, at) * Smooth(0, .3f, len - at), dt, true, len);
     }
     private bool Once(int n, float t, float when) { if (step != n || t < when) return false; step++; return true; }
@@ -183,6 +183,7 @@ internal sealed partial class Brain
                 float d = MathF.Exp(-t * 4.5f), way = hitFrom.X >= 0 ? 1 : -1, up = 1 - Smooth(.5f, .9f, t), say = Smooth(.9f, 1.1f, t); if (live && Mate is { } m) lookAt = LookTo(ToRobot(m.Where(Crew!.Clock()) + m.Head)); Body(0, way * 20 * d * MathF.Cos(t * 10), 0, way * 5 * d); Head(-6 * d, way * 10 * d); Arm(true, 74 * up + 12 * MathF.Sin(t * 19) * up); Arm(false, 74 * up - 12 * MathF.Sin(t * 19) * up); if (live && Once(0, t, .02f)) Sign(Sprite.Bang, 30, new(1.6f, 1.3f, .5f));
                 if (say > 0) switch (flavour) { case 0: Body(0, 5 * MathF.Sin(t * 32) * say); Head(-6 * say); Arm(true, 26 * say, 30); Arm(false, 26 * say, 30); break; case 1: Head(4, 0, 20 * Sin(1.8f) * say); break; default: Arm(true, (112 + 20 * Sin(2.6f)) * say); break; } Face(t > .8f && flavour == 1 ? .5f : 0, t < .8f ? 1 : 0, t > .8f && flavour != 1 ? 1 : 0); break;
             }
+            case Scene.Hold: { Arm(fanRight, fanUp + 2.5f * Sin(.4f), 8); p.Add(fanRight ? "arm_R" : "arm_L", 0, 0, 0, (fanRight ? -1.5f : 1.5f) * w, -2 * w, 0); Arm(!fanRight, 16 + 3 * Sin(.4f, .3f)); Body(0, (fanRight ? -1 : 1) * 4); Head(-3, (fanRight ? 1 : -1) * 5); Face(0, .25f, .6f); if (live) { still = 0; if (t % 6 < 1.1f) { var h = Hand(fanRight); lookAt = LookTo(h); } } break; }
             case Scene.Clap: { float c = MathF.Abs(Sin(2.1f)); if (live && Mate is { } m) lookAt = LookTo(ToRobot(m.Where(Crew!.Clock()) + m.Head)); Arm(true, -4, 66, 16 + 20 * c); Arm(false, -4, 66, 16 + 20 * c); Body(3, 0, 0, 0, 2 * c); Head(0, 6 * Sin(1)); Face(0, 0, 1); if (live && Once(0, t, .5f)) Hearts(2); if (live && Once(1, t, 1.3f)) Hearts(1); break; }
             case Scene.Yes: Head(13 * MathF.Max(0, Sin(1.7f)) - 3); Face(0, 0, 1); break;
             case Scene.No: Head(4, 0, 24 * Sin(1.7f)); Face(.35f, 0, 0); break;

@@ -7,7 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyTitle>Двадцатка</AssemblyTitle>
-    <Version>1.5.0</Version>
+    <Version>1.5.1</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Двадцатка, Навигатор и Ровер</Product>
     <ApplicationIcon>icon.ico</ApplicationIcon>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>

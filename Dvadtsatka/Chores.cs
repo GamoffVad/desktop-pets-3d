@@ -13,7 +13,7 @@ internal sealed partial class RoverBrain
     {
         if (c == Chore.Release) { if (serving) { serving = false; letAt = at; } calls = false; return; } if (c == Chore.Cheer) { cheer = "ВСЁ ГОТОВО"; if (!Dragged && standing) { Rouse(); Begin(RoverScene.Cheer); Hearts(2); } return; }
         if (c is not (Chore.Take or Chore.Bring or Chore.Soon or Chore.Found or Chore.Open or Chore.Offer or Chore.Fan)) return; if (Dragged || !standing) { ready?.Invoke(); return; } Rouse();
-        if (scene is not null) EndScene(); moment = ready; workAt = at_ ?? Position; serving = c is Chore.Bring or Chore.Open or Chore.Offer or Chore.Fan; fan = c == Chore.Fan; calls |= c == Chore.Bring; letAt = 99; Begin(c switch { Chore.Take => RoverScene.Take, Chore.Bring => RoverScene.Bring, Chore.Soon => RoverScene.Soon, Chore.Found => RoverScene.Found, Chore.Offer => RoverScene.Offer, _ => RoverScene.Chest });
+        if (scene is not null) EndScene(); moment = ready; workAt = at_ ?? Position; serving = c is Chore.Bring or Chore.Open or Chore.Offer or Chore.Fan; fan = c == Chore.Fan; calls |= c == Chore.Bring; letAt = 1000; Begin(c switch { Chore.Take => RoverScene.Take, Chore.Bring => RoverScene.Bring, Chore.Soon => RoverScene.Soon, Chore.Found => RoverScene.Found, Chore.Offer => RoverScene.Offer, _ => RoverScene.Chest });
     }
     private void Rouse() { still = 0; idleFor = 0; if (Asleep) { Asleep = false; Mood = UserMood; } }
 
@@ -40,21 +40,21 @@ internal sealed partial class RoverBrain
     /// <summary>The person looks into the box: the lid stays up for as long.</summary>
     private void Opening()
     {
-        float shut = Smooth(letAt, letAt + .15f, at); Front(34, 130); b.Lid = .85f * (1 - shut); b.LidSpeed = shut > 0 ? 16 : 10; b.StripTint = RoverBody.Mint; b.StripLight = .9f; b.BayLight = 1.9f * (1 - shut); b.Smile = .4f; b.LookAt = at % 9 is > 5 and < 6.6f ? In(new Vector3(0, 14, 52)) : You; if (At(.2f)) Say(fan ? "ВЫБИРАЙТЕ" : "ЗАМЕТКИ", 2);
+        if (serving) still = 0; float shut = Smooth(letAt, letAt + .15f, at); Front(34, 130); b.Lid = .85f * (1 - shut); b.LidSpeed = shut > 0 ? 16 : 10; b.StripTint = RoverBody.Mint; b.StripLight = .9f; b.BayLight = 1.9f * (1 - shut); b.Smile = .4f; b.LookAt = at % 9 is > 5 and < 6.6f ? In(new Vector3(0, 14, 52)) : You; if (At(.2f)) Say(fan ? "ВЫБИРАЙТЕ" : "ЗАМЕТКИ", 2);
     }
     /// <summary>Something is dragged over it: it holds the lid open.</summary>
     private void Offering() { float shut = Smooth(letAt, letAt + .1f, at); Front(22, 120); b.Lid = .85f * (1 - shut); b.LidSpeed = 15; b.StripTint = RoverBody.Mint; b.StripLight = 1; b.BayLight = 1.8f; b.LookAt = cur; if (At(.05f)) Say("КЛАДИТЕ", 20); if (shut > 0 && sayLeft > .3f) sayLeft = .3f; }
     /// <summary>The length of a scene that lasts until it is let go; -1: an ordinary one.</summary>
-    private float Lasts(RoverScene s) => s switch { RoverScene.Bring => arrived < 0 ? letAt + .1f : Math.Min(arrived + 14, Math.Max(letAt, arrived + 1.2f) + .8f), RoverScene.Chest => Math.Min(60, letAt + .8f), RoverScene.Offer => Math.Min(40, letAt + .5f), _ => -1 };
+    private float Lasts(RoverScene s) => s switch { RoverScene.Bring => arrived < 0 ? letAt + .1f : Math.Min(arrived + 14, Math.Max(letAt, arrived + 1.2f) + .8f), RoverScene.Chest => Math.Min(600, letAt + .8f), RoverScene.Offer => Math.Min(40, letAt + .5f), _ => -1 };
 }
 
 /// <summary>What Navigator does with notes: he holds the card while one writes, and points at one that waits.</summary>
 internal sealed partial class NavBrain
 {
-    private bool serving, fan; private Vector2 workAt; private float letAt; private int keysWas; public override Vector2 Source => Position + new Vector2(b.LampNow.X, Middle - b.LampNow.Z) * Px; private Vector3 From(Vector2 s, float y) => new((s.X - Position.X) / Px, y, Middle - (s.Y - Position.Y) / Px);
+    private bool serving, fan; private Vector2 workAt; private float letAt; private int keysWas, palm; private float palmUp = 1; /* which hand holds the fan and how high */ private Vector3 Palm => b.HandNow[palm] + new Vector3(0, -3, 6); public override Vector2 Source { get { var p = fan && scene == NavScene.Hold ? Palm : b.LampNow; return Position + new Vector2(p.X, Middle - p.Z) * Px; } } private Vector3 From(Vector2 s, float y) => new((s.X - Position.X) / Px, y, Middle - (s.Y - Position.Y) / Px);
     public override void Work(Chore c, Vector2? at_, Action? ready)
     {
-        if (c == Chore.Release) { if (serving) { serving = false; letAt = at; } return; } if (c is not (Chore.Hold or Chore.Point or Chore.Cheer or Chore.Fan)) return; if (Dragged || !standing) { ready?.Invoke(); return; } still = 0; idleFor = 0; if (Asleep) { Asleep = false; Mood = UserMood; } EndScene(); workAt = at_ ?? Position; serving = c is Chore.Hold or Chore.Fan; fan = c == Chore.Fan; letAt = 99; keysWas = typedAll; if (c == Chore.Cheer) cheer = "ВСЁ ГОТОВО!"; Begin(c switch { Chore.Hold or Chore.Fan => NavScene.Hold, Chore.Point => NavScene.Point, _ => NavScene.Cheer }); ready?.Invoke();
+        if (c == Chore.Release) { if (serving) { serving = false; letAt = at; } return; } if (c is not (Chore.Hold or Chore.Point or Chore.Cheer or Chore.Fan)) return; if (Dragged || !standing) { ready?.Invoke(); return; } still = 0; idleFor = 0; if (Asleep) { Asleep = false; Mood = UserMood; } EndScene(); workAt = at_ ?? Position; serving = c is Chore.Hold or Chore.Fan; fan = c == Chore.Fan; if (fan) { var d = workAt - Position; if (d.Length() < 1) d = new(0, -1); d /= d.Length(); palm = d.X < -.2f ? 1 : 0; palmUp = 1 - .22f * Math.Max(0, d.Y + .3f); } letAt = fan ? 1000 : 99; keysWas = typedAll; if (c == Chore.Cheer) cheer = "ВСЁ ГОТОВО!"; Begin(c switch { Chore.Hold or Chore.Fan => NavScene.Hold, Chore.Point => NavScene.Point, _ => NavScene.Cheer }); ready?.Invoke();
     }
     /// <summary>A small note of light grows over his palm; he writes along, a little with every key of the person.</summary>
     private float written; private void Holding()
@@ -65,27 +65,30 @@ internal sealed partial class NavBrain
         Flat_(Ray.Sheet, c, 23 * (.55f + .45f * on), 1.1f * on, Math.Clamp(written, 0, 1), NavBody.Ice, 0, .05f * MathF.Sin(time * 1.1f)); { var palm = b.HandNow[1] + new Vector3(0, -3, 5); var up = c - palm; Beam(palm, Vector3.Normalize(up), up.Length() * 1.1f, 20 * on, .9f * on, NavBody.Ice, .10f, true); }
         b.LookAt = you ? You : c with { Y = -46 }; b.LookShare = .9f; b.LampTint = NavBody.Ice; b.Lamp = 1.2f + .3f * push; b.Roll = 2.5f * hold; b.Smile = you ? 1 : .35f; if (At(.15f)) Say("ПИШИТЕ", 1.8f);
     }
-    /// <summary>He holds up a fan of cards: one open palm above his head, the light goes up from it, and he looks at what the person chooses.</summary>
+    /// <summary>He holds up the fan: one open palm beside his head, the light goes from it to the cards, and he looks at what the person chooses.</summary>
     private void Fanning()
     {
-        float on = Smooth(.1f, .4f, at) * (1 - Smooth(letAt, letAt + .3f, at)); if (on > .05f) { b.Hand[1] = Up(1, .55f); b.HandHard[1] = 16; b.Fist(1, .12f); } var palm = b.HandNow[1] + new Vector3(0, -2, 6); Beam(palm, new(-.12f, 0, 1), 40, 34 * on, .8f * on, NavBody.Ice, .10f, true); b.LookAt = You; b.Lamp = 1.4f; b.LampTint = NavBody.Ice; b.Smile = .8f; b.Big = 1.05f; if (At(.1f)) Say("ВЫБИРАЙТЕ", 2);
+        if (serving) still = 0; float on = Smooth(.1f, .4f, at) * (1 - Smooth(letAt, letAt + .3f, at)); if (on > .05f) { b.Hand[palm] = Up(palm, palmUp + .02f * MathF.Sin(at * 2.2f), 6); b.HandHard[palm] = 20; b.Fist(palm, .1f); if (palm == 1) b.Wrist[1] = new(0, 0, -70); } b.LookAt = at % 6 < .9f ? Palm : You; b.Lamp = 1.4f; b.LampTint = NavBody.Ice; b.Smile = .8f; b.Big = 1.05f; if (At(.1f)) Say("ВЫБИРАЙТЕ", 2);
     }
     private void Pointing()
     {
         if (At(.02f)) { float d = workAt.X - Position.X; if (Wander && MathF.Abs(d) > 230 * Px) Walk(workAt.X - MathF.Sign(d) * 110 * Px, 180); Say("ЭЙ!", 1.4f); } if (arrived < 0) { b.LookAt = From(workAt, -60); if (!walking && at > .15f || at > 3.6f) { walking = false; arrived = at; } return; }
         float t = at - arrived, k = Smooth(0, .25f, t) * (1 - Smooth(4.1f, 4.4f, t)); var p = From(workAt, -50); p.X = Math.Clamp(p.X, b.X - 62, b.X + 62); p.Z = Math.Clamp(p.Z, 50, 96); int s = p.X >= b.X - 1.7f ? 0 : 1; if (k > .05f) { b.Reach(s, p + new Vector3(0, 0, 5 * MathF.Max(0, MathF.Sin(t * 8))), 20); b.Point(s); } b.LookAt = t % 2.2f < 1.1f ? From(workAt, -60) : You; b.Big = 1.1f; b.Lamp = 1.6f; b.LampTint = NavBody.Amber; if (At(arrived + .2f)) { b.Hop(230); Say("ЗАМЕТКА!", 3.4f); Sign(Sprite.Bang, Gold, 32); } if (At(arrived + 2.2f)) b.Hop(170); if (t > 3) Joy();
     }
-    private float Lasts(NavScene s) => s switch { NavScene.Hold => Math.Min(240, letAt + .45f), NavScene.Point => arrived < 0 ? 99 : arrived + 4.6f, _ => -1 };
+    private float Lasts(NavScene s) => s switch { NavScene.Hold => Math.Min(fan ? 600 : 240, letAt + .45f), NavScene.Point => arrived < 0 ? 99 : arrived + 4.6f, _ => -1 };
 }
 
 /// <summary>What the robot does with notes: he waves beside one that waits, throws the die when the person cannot decide, claps when a list is done.</summary>
 internal sealed partial class Brain
 {
-    private Action? moment; private bool toWave; private float waveIn; public override Vector2 Source => Head;
+    private Action? moment; private bool toWave, fanned, fanRight; private float waveIn, letAt, fanUp = 150;
+    /// <summary>The hand that is up, or the head.</summary>
+    public override Vector2 Source { get { if (scene != Scene.Hold && leaving != Scene.Hold) return Head; var h = Hand(fanRight) + new Vector3(fanRight ? -4 : 4, -4, 5); return Position + new Vector2(h.X, Renderer.FocusZ - h.Z) * Px; } }
     public override void Work(Chore c, Vector2? at_, Action? ready)
     {
-        if (c is not (Chore.Wave or Chore.Choose or Chore.Cheer)) return; if (Dragged) { ready?.Invoke(); return; } still = 0; if (Asleep) { Asleep = false; Mood = UserMood; } switch (c)
+        if (c == Chore.Release) { if (fanned) { fanned = false; if (scene == Scene.Hold) { fanned = true; letAt = Math.Min(letAt, at); } } return; } if (c is not (Chore.Wave or Chore.Choose or Chore.Cheer or Chore.Fan)) return; if (Dragged) { ready?.Invoke(); return; } still = 0; if (Asleep) { Asleep = false; Mood = UserMood; } switch (c)
         {
+            case Chore.Fan: { DieClock = -1; Pose.Die = 0; DieValue = 0; var d = (at_ ?? Position + new Vector2(0, -100)) - Position; if (d.Length() < 1) d = new(0, -1); d /= d.Length(); fanRight = d.X < -.2f; fanUp = 114 - 8 * d.Y; fanned = true; letAt = 1000; Begin(Scene.Hold); hasTarget = false; ready?.Invoke(); break; }
             case Chore.Choose: moment = ready; DieClock = -1; Roll(); break; case Chore.Cheer: Feel(Mood.Happy, 5); Begin(Scene.Clap); Sparkles(new(0, 0, 190), 14, 95, new(1.7f, 1.15f, .35f)); break;
             default: EndScene(); toWave = true; waveIn = 5; if (at_ is { } a && Wander) { float s = Position.X < a.X ? -1 : 1; if (a.X + s * 250 * Px > Area.R || a.X + s * 250 * Px < Area.L) s = -s; FlyTo(new(a.X + s * 215 * Px, a.Y - 20 * Px)); flySpeed = 1.5f; } Sign(Sprite.Bang, 32, new(1.6f, 1.3f, .5f)); break;
         }
