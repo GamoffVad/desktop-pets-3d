@@ -18,6 +18,8 @@ internal static partial class NoteCheck
         { d.DrawRectangle(white ? Brushes.White : new LinearGradientBrush(Color.FromRgb(38, 84, 112), Color.FromRgb(196, 132, 96), 35), null, new(0, 0, w, h)); var rnd = new Random(4); if (white) for (int i = 0; i < h / (22 * k); i++) for (double q = 8; q < w - 60; q += 90 * k) { double l = rnd.Next(30, 84) * k; d.DrawRectangle(new SolidColorBrush(Color.FromRgb(120, 120, 126)), null, new(q, i * 22 * k + 8, l, 8 * k)); } else for (int i = 0; i < 26; i++) d.DrawEllipse(new SolidColorBrush(Color.FromArgb(70, (byte)rnd.Next(255), (byte)rnd.Next(255), (byte)rnd.Next(255))), null, new(rnd.Next((int)w), rnd.Next((int)h)), rnd.Next(20, 120), rnd.Next(20, 90)); for (int i = 0; i < all.Length; i++) d.DrawImage(all[i], at[i]); }
         var t = new RenderTargetBitmap((int)w, (int)h, 96, 96, PixelFormats.Pbgra32); t.Render(v); var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(t)); using var f = File.Create(file); e.Save(f);
     }
+    /// <summary>The same pictures for another test, in the dress that is worn now.</summary>
+    internal static void Looks(string dir) { Directory.CreateDirectory(dir); log = new StreamWriter(Path.Combine(dir, "notes_look.txt")); Look(dir); log.Dispose(); }
     private static void Look(string dir)
     {
         var now = new DateTime(2026, 12, 27, 14, 20, 0); BitmapSource[] Set(double k, bool contrast = false)

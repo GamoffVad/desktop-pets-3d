@@ -12,7 +12,7 @@ internal enum Duo { Hello, Five, Dance, Ball, Chase, Ride, Secret, Die, /* with 
 /// <summary>What a pet shows the others: made after every step of its own and never changed afterwards. Head, Top and the hands are counted from the middle of the picture; HandL is the one on the left of the screen.</summary>
 internal sealed record Seen
 {
-    public required string Id; public Vector2 At, V, Give, Wall, Head, Top, HandL, HandR, /* the middle of the body; the rest only the rover has: flag, tail, nose, the near edge of its box and of its lid, front and back */ Core, Flag, Tail, Nose, RimA, RimB, LipA, LipB; public Vector2? Ball; public Bubble[] Shape = []; public float Px, Wide, Feet, Lid, Lean; /* Feet: the ground under it, from the middle of the picture, pixels; Lid: 0 shut .. 1 open; Lean: how far the head hangs to the right, degrees */ public string State = ""; public bool Asleep, Dragged, Attend, Stands, Free, Wander; public Mood Mood; public int Value; public (float L, float T, float R, float B) Area; public (float L, float R) Floor; public double When;
+    public required string Id; public Vector2 At, V, Give, Wall, Head, Top, HandL, HandR, /* the middle of the body; the rest only the rover has: flag, tail, nose, the near edge of its box and of its lid, front and back */ Core, Flag, Tail, Nose, RimA, RimB, LipA, LipB; public Vector2? Ball; public Bubble[] Shape = []; public float Px, Wide, Feet, Lid, Lean; /* Feet: the ground under it, from the middle of the picture, pixels; Lid: 0 shut .. 1 open; Lean: how far the head hangs to the right, degrees */ public string State = ""; public bool Asleep, Dragged, Attend, Stands, Free, Wander, /* in the middle of a leap over the rover */ Leaps; public Mood Mood; public int Value; public (float L, float T, float R, float B) Area; public (float L, float R) Floor; public double When;
     /// <summary>Where it is now, if it goes on as it did.</summary>
     public Vector2 Where(double now) => At + V * (float)Math.Clamp(now - When, 0, .05);
 }
@@ -23,7 +23,7 @@ internal sealed class Duet
     public required Duo Kind; public Mind? A, B, C; public required Mind[] Cast; public double Born; public double? T0; public volatile bool Over; public bool Asked; public int Seed; public readonly bool[] Ready = new bool[3]; /// <summary>Those who stood in the way and look on now: the players pass before or behind them.</summary>
     public readonly HashSet<Mind> Past = [];
     /// <summary>Without the rover: Side tells where the robot is, seen from Navigator (1 right, -1 left), Meet is Navigator's place, Gap the way between them. With it: Meet is the place of the rover, Side tells where the joker is, seen from the rover (with three: the robot, Navigator is opposite), Dir the way it drives, Away where it gets, Gap and GapB how far the robot and Navigator are.</summary>
-    public int Side = 1, Dir = 1; public float Meet, Gap, GapB, Length, Away; /// <summary>Whose window lies on top.</summary>
+    public int Side = 1, Dir = 1; public float Meet, Gap, GapB, Length, Away, /* the stretch of the ground they need, and when the others were asked to leave it */ From, To; public double Told; /// <summary>Whose window lies on top.</summary>
     public Mind? Front; public bool Pranks => C is not null; public bool Has(Mind m) => A == m || B == m || C == m;
 }
 
@@ -43,22 +43,34 @@ internal sealed class Company
     ];
     /// <summary>What the menu of a pet offers: the common scenes it plays in, when everybody they need is here.</summary>
     internal static IReadOnlyList<(string Id, string Name)> Menu(string kind, Func<string, bool> here) { static string Id(char c) => c switch { 'A' => "robot", 'B' => "navigator", _ => "rover" }; return [.. Book.Where(b => b.Cast.All(c => here(Id(c))) && (!here(kind) || b.Cast.Any(c => Id(c) == kind))).Select(b => (b.Kind.ToString(), b.Name))]; }
-    internal static int Role(Mind m) => m switch { Brain => 0, NavBrain => 1, _ => 2 }; internal static int Role(string id) => id switch { "robot" => 0, "navigator" => 1, _ => 2 };
+    internal static int Role(Mind m) => m switch { Brain => 0, NavBrain => 1, RoverBrain => 2, _ => 3 + m.Seat }; internal static int Role(string id) => id switch { "robot" => 0, "navigator" => 1, _ => 2 };
     private const double Old = 1.6; /* a pet whose thread was held up for a moment is still there; one that goes away says so (Leave) */ private sealed class Slot { public Seen? Seen; public Vector2 Shift, Kick; public readonly List<Knock> Hits = []; public readonly List<(string What, Seen Who)> News = []; public string Was = ""; public double Typed = -99; }
-    private readonly object gate = new(); private readonly Dictionary<Mind, Slot> slots = []; private readonly Random rnd; private readonly Queue<Duo> recent = new(); private volatile Duet? duet; /// <summary>Two that may be in one place: since when, when one of them moved last, and whether they already slide apart.</summary>
-    private sealed class Way { public double Since, Moved; public bool Apart; } private readonly Dictionary<(Mind, Mind), Way> through = []; private double next = 9, pairCool; internal int Knocks; internal float Deepest;
+    private readonly object gate = new(); private readonly Dictionary<Mind, Slot> slots = []; private readonly Random rnd; private readonly Queue<Duo> recent = new(); private volatile Duet? duet; /// <summary>Those who played in one place a moment ago: they slide apart slowly.</summary>
+    private readonly HashSet<(Mind, Mind)> apart = []; private int seats; private double squeezed; private double next = 9, pairCool; internal int Knocks; internal float Deepest;
     public Func<double> Clock; public volatile bool Together = true; internal Duet? Now => duet;
     public Company(int seed = 0, Func<double>? clock = null) { rnd = seed == 0 ? new() : new(seed); var w = Stopwatch.StartNew(); Clock = clock ?? (() => w.Elapsed.TotalSeconds); }
     private double R(double a, double b) => a + rnd.NextDouble() * (b - a);
 
-    public void Join(Mind m) { lock (gate) { slots[m] = new(); m.Crew = this; next = Math.Max(next, Clock() + 6); } }
-    public void Leave(Mind m) { lock (gate) { if (duet is { } d && d.Has(m)) End(true); slots.Remove(m); foreach (var k in through.Keys.Where(k => k.Item1 == m || k.Item2 == m).ToArray()) through.Remove(k); } }
+    public void Join(Mind m) { lock (gate) { slots[m] = new(); m.Seat = seats++; m.Crew = this; next = Math.Max(next, Clock() + 6); } }
+    public void Leave(Mind m) { lock (gate) { if (duet is { } d && d.Has(m)) End(true); slots.Remove(m); apart.RemoveWhere(k => k.Item1 == m || k.Item2 == m); } }
     /// <summary>The common scene this pet belongs to.</summary>
     public Duet? Of(Mind m) { return duet is { } d && d.Has(m) ? d : null; }
     /// <summary>The pet whose window must be on top now; null: nobody cares.</summary>
     public Mind? Front => duet?.Front;
-    /// <summary>Two that stand in each other's way on the same ground: one goes past behind the other.</summary>
-    public void Through(Mind a, string id) { lock (gate) { var b = slots.FirstOrDefault(x => x.Value.Seen?.Id == id).Key; if (b is not null) through[Pair(a, b)] = new() { Since = Clock(), Moved = Clock() }; } } public void Stay(Mind m) { lock (gate) duet?.Past.Add(m); } public bool LetPast(Mind a, string id) { lock (gate) return duet is { } d && d.Past.Contains(a) && d.Cast.Any(m => Role(m) == Role(id)) || through.Keys.Any(k => k.Item1 == a && Role(id) == Role(k.Item2) || k.Item2 == a && Role(id) == Role(k.Item1)); } private static (Mind, Mind) Pair(Mind a, Mind b) => Role(a) < Role(b) ? (a, b) : (b, a);
+    /// <summary>One that looks on from its place.</summary>
+    public void Stay(Mind m) { lock (gate) duet?.Past.Add(m); } private static (Mind, Mind) Pair(Mind a, Mind b) => Role(a) < Role(b) ? (a, b) : (b, a);
+    /// <summary>Do these two play one scene now? Then their touch is meant.</summary>
+    public bool Plays(Mind m, int role) => duet is { T0: not null } d && d.Has(m) && d.Cast.Any(x => x != m && Role(x) == role);
+    /// <summary>Do these two go to the same scene?</summary>
+    public bool Partner(Mind m, int role) => duet is { } d && d.Has(m) && d.Cast.Any(x => x != m && Role(x) == role);
+    /// <summary>A word to one of the others only.</summary>
+    public void Ask(Mind from, int role, string what) { lock (gate) { if (slots.TryGetValue(from, out var me) && me.Seen is { } s) foreach (var (m, o) in slots) if (Role(m) == role) o.News.Add((what, s)); } }
+    /// <summary>The middle of Navigator at the top of his leap over the rover.</summary>
+    internal static Vector2 Peak(Seen v, Seen r) => new(r.At.X, r.At.Y + r.Feet - 90 * r.Px - v.Feet);
+    /// <summary>How far a body reaches to the right (1) or to the left (-1) of its middle, pixels. The rover is long when it stands sideways.</summary>
+    internal static float Reach(Bubble[] a, int dir) { float o = 0; foreach (var x in a) o = Math.Max(o, x.X * dir + x.R); return o; }
+    /// <summary>How far the body a at "at" has to go up (pixels) to be clear of the body b at "to".</summary>
+    internal static float Need(Vector2 at, Bubble[] a, Vector2 to, Bubble[] b, float air) { float up = 0; foreach (var x in a) foreach (var y in b) { float r = x.R + y.R + air, dx = at.X + x.X - to.X - y.X; if (MathF.Abs(dx) < r) up = Math.Max(up, MathF.Sqrt(r * r - dx * dx) - (to.Y + y.Y - at.Y - x.Y)); } return up; }
     public void Tell(Mind from, string what) { lock (gate) { if (slots.TryGetValue(from, out var me) && me.Seen is { } s) foreach (var (m, o) in slots) if (m != from) o.News.Add((what, s)); } }
 
     /// <summary>Before a step: what happened to me since the last one. Called inside the lock of the pet.</summary>
@@ -68,7 +80,7 @@ internal sealed class Company
         lock (gate)
         {
             if (!slots.TryGetValue(m, out var me)) return; double now = Clock(); shift = me.Shift; kick = me.Kick; hits = [.. me.Hits]; news = [.. me.News]; me.Shift = me.Kick = default; me.Hits.Clear(); me.News.Clear();
-            Array.Clear(m.Crowd); foreach (var (o, s) in slots) if (o != m && s.Seen is { } q && now - q.When < Old) { m.Crowd[Role(o)] = q; if (mate is null || Vector2.Distance(q.At, m.Position) < Vector2.Distance(mate.At, m.Position)) mate = q; }
+            Array.Clear(m.Crowd); m.Others.Clear(); foreach (var (o, s) in slots) if (o != m && s.Seen is { } q && now - q.When < Old) { m.Others.Add(q); if (Role(o) < 3) m.Crowd[Role(o)] = q; if (mate is null || Vector2.Distance(q.At, m.Position) < Vector2.Distance(mate.At, m.Position)) mate = q; }
             if (duet is { } d && d.Has(m) && (d.Cast.Length == 2 ? d.Cast[0] == m ? d.Cast[1] : d.Cast[0] : m == d.C ? null : d.C) is { } with && slots.GetValueOrDefault(with)?.Seen is { } w) mate = w; // in a common scene the nearest one is the partner
         }
         m.Mate = mate; if (shift != default) m.Nudge(shift); m.Velocity += kick; foreach (var h in hits) m.Hit(h); foreach (var (what, who) in news) m.Notice(what, who);
@@ -88,16 +100,16 @@ internal sealed class Company
     /// <summary>Two bodies must not go through each other. Each gives way as far as it can: one that stands on the ground only sideways, one in the user's hand or at the edge of the screen hardly at all.</summary>
     private Seen Touch(Mind m, Slot me, Seen s, Mind w, Slot o, Seen q, double now)
     {
-        bool mine = duet?.Has(m) == true, his = duet?.Has(w) == true; if (mine && his && (duet!.Pranks || duet is { Kind: Duo.Ride, T0: not null })) return s; var pair = Pair(m, w); bool past = through.TryGetValue(pair, out var way); var at = q.Where(now) + o.Shift; float deep = 0; Vector2 n = default;
+        bool mine = duet?.Has(m) == true, his = duet?.Has(w) == true; if (mine && his && duet is { T0: not null } && (duet.Pranks || duet.Kind == Duo.Ride)) return s; if ((s.Leaps || q.Leaps) && Role(m) is 1 or 2 && Role(w) is 1 or 2) return s; var pair = Pair(m, w); bool past = apart.Contains(pair); var at = q.Where(now) + o.Shift; float deep = 0; Vector2 n = default;
         foreach (var a in s.Shape) foreach (var b in q.Shape) { var d = s.At + new Vector2(a.X - b.X, a.Y - b.Y) - at; float l = d.Length(), over = a.R + b.R - l; if (over > deep) { deep = over; n = l > .01f ? d / l : -Vector2.UnitY; } }
+        if (mine && his && duet is { T0: null }) deep -= 13 * Math.Min(s.Px, q.Px); // the places of a scene may be a little closer than strangers stand: they are about to touch each other
         float aside = s.At.X - at.X; if (n.X * aside < 0 && MathF.Abs(aside) > 1) n.X = -n.X; // bodies of several circles: always apart from the middle of the other one, else two that stand inside each other are pushed to and fro and stay there
-        if (mine != his && (duet!.T0 is null || duet.Past.Contains(mine ? w : m)) && !s.Dragged && !q.Dragged) { if (deep > 0) through[pair] = new() { Since = now, Moved = now }; return s; }
         if (past)
-        {   // one goes past behind the other; who stays there is moved aside, slowly
-            bool held = s.Dragged || q.Dragged, moves = !held && (MathF.Abs(s.V.X) > 22 * s.Px || MathF.Abs(q.V.X) > 22 * q.Px); if (moves) { way!.Moved = now; if (way.Apart) { way.Apart = false; way.Since = now; } } if (!way!.Apart) { if (now - way.Since < (deep > 0 ? 8 : 1.5) && now - way.Moved < 1.2) return s; way.Apart = true; }
-            if (deep <= 0) { through.Remove(pair); return s; } if (MathF.Abs(n.X) < .35f) n = Vector2.Normalize(n + new Vector2(s.At.X >= at.X ? .5f : -.5f, 0)); var a = Free(s, n); var b = Free(q, -n); float ka = n.X * n.X * a.X + n.Y * n.Y * a.Y, kb = n.X * n.X * b.X + n.Y * n.Y * b.Y, sum = ka + kb; if (sum < 1e-4f) return s; float go_ = Math.Min(deep * .5f, 1.1f * Math.Max(s.Px, q.Px)) / sum; m.Nudge(new Vector2(n.X * a.X, n.Y * a.Y) * go_); o.Shift -= new Vector2(n.X * b.X, n.Y * b.Y) * go_; return s with { At = m.Position };
+        {   // the scene is over and they are still close: slowly to both sides
+            if (deep <= 0 || s.Dragged || q.Dragged) { apart.Remove(pair); return s; } if (MathF.Abs(n.X) < .35f) n = Vector2.Normalize(n + new Vector2(s.At.X >= at.X ? .5f : -.5f, 0)); var a = Free(s, n); var b = Free(q, -n); float ka = n.X * n.X * a.X + n.Y * n.Y * a.Y, kb = n.X * n.X * b.X + n.Y * n.Y * b.Y, sum = ka + kb; if (sum < 1e-4f) return s; float go_ = Math.Min(deep * .5f, 1.6f * Math.Max(s.Px, q.Px)) / sum; m.Nudge(new Vector2(n.X * a.X, n.Y * a.Y) * go_); o.Shift -= new Vector2(n.X * b.X, n.Y * b.Y) * go_; return s with { At = m.Position };
         }
-        if (deep <= 0) return s; if (duet is { T0: not null } && mine != his) { if (mine) s = s with { Give = default }; else q = q with { Give = default }; } Deepest = Math.Max(Deepest, deep); if (MathF.Abs(n.X) < .2f) n = Vector2.Normalize(n + new Vector2(s.At.X >= at.X ? .28f : -.28f, 0)); // nobody balances on a helmet, he slides off
+        if (deep <= 0) return s; if (duet is { T0: not null } && mine != his && Role(mine ? w : m) > 2 && deep > 9 && (mine ? q : s) is { Wall.X: not 0 } own && own.Wall.X * (mine ? -n.X : n.X) > 0) { End(true); mine = his = false; } /* a guest in the corner has nowhere to go: the players have run into it, their scene is over */ if (duet is { T0: not null } && mine != his) { if (mine) s = s with { Give = default }; else q = q with { Give = default }; } if (duet is { T0: not null } g && mine != his && deep > 5 && now > squeezed && (mine ? q : s).Stands) { squeezed = now + 2; float l_ = float.MaxValue, r_ = float.MinValue; foreach (var x in g.Cast) if (slots.GetValueOrDefault(x)?.Seen is { } z) { l_ = Math.Min(l_, z.At.X - 66 * z.Px); r_ = Math.Max(r_, z.At.X + 66 * z.Px); } (mine ? o : me).News.Add((FormattableString.Invariant($"aside:{l_:0}:{r_:0}"), mine ? s : q)); } // the players came to the one who looks on: he steps away from them
+        Deepest = Math.Max(Deepest, deep); if (MathF.Abs(n.X) < .2f) n = Vector2.Normalize(n + new Vector2(s.At.X >= at.X ? .28f : -.28f, 0)); // nobody balances on a helmet, he slides off
         static Vector2 Free(Seen x, Vector2 n) => new(x.Wall.X != 0 && x.Wall.X * n.X > 0 ? 0 : x.Give.X, x.Wall.Y != 0 && x.Wall.Y * n.Y > 0 ? 0 : x.Give.Y); var gm = Free(s, n); var go = Free(q, -n); float km = n.X * n.X * gm.X + n.Y * n.Y * gm.Y, ko = n.X * n.X * go.X + n.Y * n.Y * go.Y, k = km + ko; if (k < 1e-4f) return s;
         const float soft = .55f; m.Nudge(new Vector2(n.X * gm.X, n.Y * gm.Y) * (deep * soft / k)); o.Shift -= new Vector2(n.X * go.X, n.Y * go.Y) * (deep * soft / k);
         float closing = -Vector2.Dot(s.V - q.V - o.Kick, n), speed = closing / Math.Min(s.Px, q.Px); if (closing > 0) { float j = (1 + (speed > 55 ? .5f : 0)) * closing / k; m.Velocity += new Vector2(n.X * gm.X, n.Y * gm.Y) * j; o.Kick -= new Vector2(n.X * go.X, n.Y * go.Y) * j; }
@@ -108,7 +120,7 @@ internal sealed class Company
     // ---------------------------------------------------------------- who plays what
     private void End(bool broken)
     {
-        if (duet is not { } d) return; d.Over = true; duet = null; Mind[] near = [.. d.Cast, .. d.Past]; for (int i = 0; i < near.Length; i++) for (int j = i + 1; j < near.Length; j++) if (Role(near[i]) != Role(near[j])) through[Pair(near[i], near[j])] = new() { Apart = true };
+        if (duet is not { } d) return; d.Over = true; duet = null; Mind[] near = [.. d.Cast, .. d.Past]; for (int i = 0; i < near.Length; i++) for (int j = i + 1; j < near.Length; j++) if (Role(near[i]) != Role(near[j])) apart.Add(Pair(near[i], near[j]));
         bool rover = slots.Keys.Any(m => m is RoverBrain); next = Clock() + (broken ? R(12, 26) : rover ? R(11, 30) : R(26, 65)); if (broken && d.T0 is not null) foreach (var m in d.Cast) if (slots.TryGetValue(m, out var s) && d.Cast.Where(x => x != m).Select(x => slots.GetValueOrDefault(x)?.Seen).FirstOrDefault(x => x is not null) is { } o) s.News.Add(("left", o));
     }
     private Seen? Now_(Mind? m, double now) => m is not null && slots.GetValueOrDefault(m)?.Seen is { } s && now - s.When <= Old ? s : null; private Mind? Who(int role) => slots.Keys.FirstOrDefault(m => Role(m) == role);
@@ -117,7 +129,7 @@ internal sealed class Company
         if (duet is { } d)
         {
             foreach (var m in d.Cast) if (Now_(m, now) is not { } s || now - d.Born > .5 && s.State != "Together") { End(true); return; }
-            if (d.T0 is not { } t) { if (d.Cast.All(m => d.Ready[Role(m)])) d.T0 = now; else if (now - d.Born > 14) End(true); } else if (now - t > d.Length) End(false); return;
+            if (d.T0 is not { } t) { if (d.Cast.All(m => d.Ready[Role(m)])) d.T0 = now; else if (now - d.Born > 14) End(true); else if (d.Kind != Duo.Banter && now - d.Told > 1.2) { d.Told = now; foreach (var (m, s) in slots) if (!d.Has(m) && s.Seen is { } z && MathF.Abs(z.V.X) < 12 * z.Px) Clear(d, m, s); } } // somebody pushed or bumped stopped half-way: asked again else if (now - t > d.Length) End(false); return;
         }
         if (now < next || !Together) return; next = now + 1; Mind? a = Who(0), b = Who(1), c = Who(2); var see = new[] { Now_(a, now), Now_(b, now), Now_(c, now) }; bool typed = a is not null && b is not null && now - slots[a].Typed < 6 && now - slots[b].Typed < 6;
         var can = Book.Where(x => x.Cast.All(q => see[q - 'A'] is { Free: true }) && !recent.Contains(x.Kind) && (x.Cast.All(q => see[q - 'A']!.Mood != Mood.Sleepy) || x.Kind is Duo.Hello or Duo.Secret or Duo.Five or Duo.Spot or Duo.Banter or Duo.Hat) && Fits(x.Kind, x.Cast, see, false)).ToArray();
@@ -132,8 +144,8 @@ internal sealed class Company
     /// <summary>Finds the places for a scene with the rover: everybody stays on the screen all the time. Null: there is no room, or the sizes do not fit.</summary>
     private static (int Side, int Dir, float Meet, float Far, float Gap, float GapB, float L, float R)? Stage_(Duo k, string cast, Seen?[] see, bool asked)
     {
-        var c = see[2]!; var r = cast.Contains('A') ? see[0] : null; var v = cast.Contains('B') ? see[1] : null; if (r is not null && r.Area != c.Area || v is not null && (v.Area != c.Area || MathF.Abs(v.At.Y + v.Feet - c.At.Y - c.Feet) > 6)) return null; float side_ = 54 * c.Px, hr = r is null ? 0 : 80 * r.Px, hv = v is null ? 0 : 49 * v.Px, gr = r is null ? 0 : 44 * c.Px + 54 * r.Px, gb = v is null ? 0 : 44 * c.Px + 34 * v.Px;
-        if (r is not null && k is Duo.Stowaway or Duo.Knock && r!.Px > .74f * c.Px || k is Duo.Surf && r!.Px > 1.1f * c.Px || k is Duo.Taxi && v!.Px > 1.4f * c.Px || k is Duo.Toss or Duo.Hat && Math.Max(gr, gb) > 96 * c.Px) return null; // too large for the box, the lid or the picture
+        var c = see[2]!; var r = cast.Contains('A') ? see[0] : null; var v = cast.Contains('B') ? see[1] : null; if (r is not null && r.Area != c.Area || v is not null && (v.Area != c.Area || !v.Leaps && MathF.Abs(v.At.Y + v.Feet - c.At.Y - c.Feet) > 6)) return null; float side_ = 54 * c.Px, hr = r is null ? 0 : 80 * r.Px, hv = v is null ? 0 : 49 * v.Px, gr = r is null ? 0 : 44 * c.Px + 54 * r.Px, gb = v is null ? 0 : 52 * c.Px + 36 * v.Px;
+        if (r is not null && k is Duo.Stowaway or Duo.Knock && r!.Px > .74f * c.Px || k is Duo.Surf && r!.Px > 1.1f * c.Px || k is Duo.Taxi && v!.Px > 1.4f * c.Px || k is Duo.Toss or Duo.Hat && Math.Max(gr, gb) > 106 * c.Px) return null; // too large for the box, the lid or the picture
         if (k is Duo.Surf or Duo.Lights or Duo.Taxi or Duo.Stowaway or Duo.Leaf && c.At.Y + c.Feet - c.Area.T < 78 * c.Px + 190 * (r?.Px ?? v!.Px * .7f)) return null; if (k == Duo.Banter) return MathF.Abs(v!.At.X - c.At.X) < 700 * c.Px ? (v.At.X >= c.At.X ? 1 : -1, 1, c.At.X, 0, 0, MathF.Abs(v.At.X - c.At.X), 0, 0) : null;
         float lo = Math.Max(c.Area.L, c.Floor.L - side_), hi = Math.Min(c.Area.R, c.Floor.R + side_); int now = r is not null && v is not null ? r.At.X >= v.At.X ? 1 : -1 : (r ?? v)!.At.X >= c.At.X ? 1 : -1, wide = hi - c.At.X > c.At.X - lo ? 1 : -1; if (k == Duo.Train) gr = gb + 34 * v!.Px + 54 * r!.Px;
         foreach (float big in new[] { 1, .8f, .6f }) foreach (int turn in new[] { 1, -1 }) foreach (int other in new[] { 1, -1 })
@@ -167,8 +179,12 @@ internal sealed class Company
             float Lo(int s) => Math.Max(lo, s < 0 ? v.Area.L + wall + gap : lo); float Hi(int s) => Math.Min(hi, s > 0 ? v.Area.R - wall - gap : hi); if (Hi(side) < Lo(side)) side = -side; float free = MathF.Abs(dx) - gap, meet = v.At.X + (v.Wander || asked ? Math.Clamp(free, -gap, 900 * v.Px) * .45f * (dx >= 0 ? 1 : -1) : 0); meet = Math.Clamp(meet, Math.Min(Lo(side), Hi(side)), Math.Max(Lo(side), Hi(side)));
             duet = new() { Kind = k, A = a, B = b, Cast = all, Born = now, Side = side, Meet = meet, Gap = gap, Length = length, Asked = asked, Seed = rnd.Next(1000), Away = Math.Clamp(meet - side * (float)R(420, 760) * v.Px, lo, hi), Front = k == Duo.Ride ? a : null }; from = Math.Min(meet - 60 * v.Px, Math.Min(meet + side * (gap + 70 * r.Px), k is Duo.Chase or Duo.Ride ? duet.Away - 60 * v.Px : meet)); to = Math.Max(meet + 60 * v.Px, Math.Max(meet + side * (gap + 70 * r.Px), k is Duo.Chase or Duo.Ride ? duet.Away + 60 * v.Px : meet));
         }
-        if (k != Duo.Banter) foreach (var (m, s) in slots) if (!all.Contains(m) && slots[all[0]].Seen is { } w && (asked || m.Wander)) s.News.Add((FormattableString.Invariant($"aside:{from:0}:{to:0}"), w)); // the third one makes room and looks on
+        duet.From = from; duet.To = to; duet.Told = now;
+        // somebody who cannot make room is in the way: not now
+        if (!asked && k != Duo.Banter) foreach (var (m, s) in slots) if (!all.Contains(m) && Role(m) != 0 && s.Seen is { } z && now - z.When < Old && z.Area == slots[all[0]].Seen!.Area) { float half = (Role(m) switch { 1 => 40, 2 => 62, _ => z.Wide + 6 }) * z.Px; if (z.At.X + half < from || z.At.X - half > to) continue; bool stuck = false; if (z.Asleep || z.Dragged || z.Attend || !z.Stands || !z.Wander || Aside(FormattableString.Invariant($"aside:{from:0}:{to:0}"), z.At.X, half, z.Floor.L, z.Floor.R, out stuck) is null && stuck) { duet = null; next = now + 4; return; } }
+        if (k != Duo.Banter) foreach (var (m, s) in slots) if (!all.Contains(m)) Clear(duet, m, s); // the third one makes room and looks on
     }
+    private void Clear(Duet d, Mind m, Slot s) { if ((d.Asked || m.Wander) && slots.GetValueOrDefault(d.Cast[0])?.Seen is { } w) s.News.Add((FormattableString.Invariant($"aside:{d.From:0}:{d.To:0}"), w)); }
     /// <summary>A place on the ground outside the given stretch, or null when the one who asks is not in the way or has nowhere to go.</summary>
     internal static float? Aside(string news, float x, float half, float lo, float hi, out bool stuck) { stuck = false; var q = news.Split(':'); float a = float.Parse(q[1], System.Globalization.CultureInfo.InvariantCulture) - half, b = float.Parse(q[2], System.Globalization.CultureInfo.InvariantCulture) + half; if (x < a || x > b) return null; bool l = a >= lo, r = b <= hi; stuck = !l && !r; return l && (!r || x - a < b - x) ? Math.Max(lo, a - 8) : r ? Math.Min(hi, b + 8) : null; }
 

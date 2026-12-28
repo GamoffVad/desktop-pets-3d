@@ -4,7 +4,7 @@ namespace Dvadtsatka;
 /// <summary>What the rover does with notes: it takes them into its box, brings them when their time has come, asks about forgotten ones.</summary>
 internal sealed partial class RoverBrain
 {
-    private Action? moment; private bool serving, calls; private Vector2 workAt; private float letAt;
+    private Action? moment; private bool serving, calls, fan; private Vector2 workAt; private float letAt;
     public override Vector2 Source => Position + To(In(new Vector3(0, 17, 46)));
     /// <summary>The mouse is over the lid: a double click there opens the box.</summary>
     public bool OnLid => standing && !Dragged && cur.Z is > 44 and < 100 && MathF.Abs(cur.X - b.X) < Wide + 4;
@@ -12,8 +12,8 @@ internal sealed partial class RoverBrain
     public override void Work(Chore c, Vector2? at_, Action? ready)
     {
         if (c == Chore.Release) { if (serving) { serving = false; letAt = at; } calls = false; return; } if (c == Chore.Cheer) { cheer = "ВСЁ ГОТОВО"; if (!Dragged && standing) { Rouse(); Begin(RoverScene.Cheer); Hearts(2); } return; }
-        if (c is not (Chore.Take or Chore.Bring or Chore.Soon or Chore.Found or Chore.Open or Chore.Offer)) return; if (Dragged || !standing) { ready?.Invoke(); return; } Rouse();
-        if (scene is not null) EndScene(); moment = ready; workAt = at_ ?? Position; serving = c is Chore.Bring or Chore.Open or Chore.Offer; calls |= c == Chore.Bring; letAt = 99; Begin(c switch { Chore.Take => RoverScene.Take, Chore.Bring => RoverScene.Bring, Chore.Soon => RoverScene.Soon, Chore.Found => RoverScene.Found, Chore.Offer => RoverScene.Offer, _ => RoverScene.Chest });
+        if (c is not (Chore.Take or Chore.Bring or Chore.Soon or Chore.Found or Chore.Open or Chore.Offer or Chore.Fan)) return; if (Dragged || !standing) { ready?.Invoke(); return; } Rouse();
+        if (scene is not null) EndScene(); moment = ready; workAt = at_ ?? Position; serving = c is Chore.Bring or Chore.Open or Chore.Offer or Chore.Fan; fan = c == Chore.Fan; calls |= c == Chore.Bring; letAt = 99; Begin(c switch { Chore.Take => RoverScene.Take, Chore.Bring => RoverScene.Bring, Chore.Soon => RoverScene.Soon, Chore.Found => RoverScene.Found, Chore.Offer => RoverScene.Offer, _ => RoverScene.Chest });
     }
     private void Rouse() { still = 0; idleFor = 0; if (Asleep) { Asleep = false; Mood = UserMood; } }
 
@@ -40,7 +40,7 @@ internal sealed partial class RoverBrain
     /// <summary>The person looks into the box: the lid stays up for as long.</summary>
     private void Opening()
     {
-        float shut = Smooth(letAt, letAt + .15f, at); Front(34, 130); b.Lid = .85f * (1 - shut); b.LidSpeed = shut > 0 ? 16 : 10; b.StripTint = RoverBody.Mint; b.StripLight = .9f; b.BayLight = 1.9f * (1 - shut); b.Smile = .4f; b.LookAt = at % 9 is > 5 and < 6.6f ? In(new Vector3(0, 14, 52)) : You; if (At(.2f)) Say("ЗАМЕТКИ", 2);
+        float shut = Smooth(letAt, letAt + .15f, at); Front(34, 130); b.Lid = .85f * (1 - shut); b.LidSpeed = shut > 0 ? 16 : 10; b.StripTint = RoverBody.Mint; b.StripLight = .9f; b.BayLight = 1.9f * (1 - shut); b.Smile = .4f; b.LookAt = at % 9 is > 5 and < 6.6f ? In(new Vector3(0, 14, 52)) : You; if (At(.2f)) Say(fan ? "ВЫБИРАЙТЕ" : "ЗАМЕТКИ", 2);
     }
     /// <summary>Something is dragged over it: it holds the lid open.</summary>
     private void Offering() { float shut = Smooth(letAt, letAt + .1f, at); Front(22, 120); b.Lid = .85f * (1 - shut); b.LidSpeed = 15; b.StripTint = RoverBody.Mint; b.StripLight = 1; b.BayLight = 1.8f; b.LookAt = cur; if (At(.05f)) Say("КЛАДИТЕ", 20); if (shut > 0 && sayLeft > .3f) sayLeft = .3f; }
@@ -51,18 +51,24 @@ internal sealed partial class RoverBrain
 /// <summary>What Navigator does with notes: he holds the card while one writes, and points at one that waits.</summary>
 internal sealed partial class NavBrain
 {
-    private bool serving; private Vector2 workAt; private float letAt; private int keysWas; public override Vector2 Source => Position + new Vector2(b.LampNow.X, Middle - b.LampNow.Z) * Px; private Vector3 From(Vector2 s, float y) => new((s.X - Position.X) / Px, y, Middle - (s.Y - Position.Y) / Px);
+    private bool serving, fan; private Vector2 workAt; private float letAt; private int keysWas; public override Vector2 Source => Position + new Vector2(b.LampNow.X, Middle - b.LampNow.Z) * Px; private Vector3 From(Vector2 s, float y) => new((s.X - Position.X) / Px, y, Middle - (s.Y - Position.Y) / Px);
     public override void Work(Chore c, Vector2? at_, Action? ready)
     {
-        if (c == Chore.Release) { if (serving) { serving = false; letAt = at; } return; } if (c is not (Chore.Hold or Chore.Point or Chore.Cheer)) return; if (Dragged || !standing) { ready?.Invoke(); return; } still = 0; idleFor = 0; if (Asleep) { Asleep = false; Mood = UserMood; } EndScene(); workAt = at_ ?? Position; serving = c == Chore.Hold; letAt = 99; keysWas = typedAll; if (c == Chore.Cheer) cheer = "ВСЁ ГОТОВО!"; Begin(c switch { Chore.Hold => NavScene.Hold, Chore.Point => NavScene.Point, _ => NavScene.Cheer }); ready?.Invoke();
+        if (c == Chore.Release) { if (serving) { serving = false; letAt = at; } return; } if (c is not (Chore.Hold or Chore.Point or Chore.Cheer or Chore.Fan)) return; if (Dragged || !standing) { ready?.Invoke(); return; } still = 0; idleFor = 0; if (Asleep) { Asleep = false; Mood = UserMood; } EndScene(); workAt = at_ ?? Position; serving = c is Chore.Hold or Chore.Fan; fan = c == Chore.Fan; letAt = 99; keysWas = typedAll; if (c == Chore.Cheer) cheer = "ВСЁ ГОТОВО!"; Begin(c switch { Chore.Hold or Chore.Fan => NavScene.Hold, Chore.Point => NavScene.Point, _ => NavScene.Cheer }); ready?.Invoke();
     }
     /// <summary>A small note of light grows over his palm; he writes along, a little with every key of the person.</summary>
     private float written; private void Holding()
     {
+        if (fan) { Fanning(); return; }
         if (At(.01f) || at < .02f) written = 0; float on = Smooth(.25f, .7f, at) * (1 - Smooth(letAt, letAt + .3f, at)), hold = Smooth(0, .3f, at) * (1 - Smooth(letAt + .1f, letAt + .4f, at)), push = MathF.Exp(-(time - lastKey) * 10); if (keysWas != typedAll) { written += (typedAll - keysWas) * .028f; keysWas = typedAll; if (typedAll % 14 == 0) b.Bump(-.6f); } if (written > 1.15f) written = .2f;
         var c = b.Common(new(-46.7f, -20, 80)) + new Vector3(0, 0, 1.4f * MathF.Sin(time * 1.7f)); bool rest = time - lastKey > 2.2f, you = rest && at % 5 > 3.2f; if (hold > .05f) { b.Hand[1] = new(-33.7f, -14, 50); b.Fist(1, .28f); b.Wrist[1] = new(-20, 0, 0); float line = Math.Min(4, MathF.Floor(written * 5)), x = written * 5 % 1; b.Hand[0] = rest ? Fore(0, 20, 20, 40) : new(-9.7f - 8 * (1 - x), -31, 57 - line * 2.4f - 1.6f * push); b.HandHard[0] = 20; if (rest) b.Fist(0, .3f); else b.Point(0); }
         Flat_(Ray.Sheet, c, 23 * (.55f + .45f * on), 1.1f * on, Math.Clamp(written, 0, 1), NavBody.Ice, 0, .05f * MathF.Sin(time * 1.1f)); { var palm = b.HandNow[1] + new Vector3(0, -3, 5); var up = c - palm; Beam(palm, Vector3.Normalize(up), up.Length() * 1.1f, 20 * on, .9f * on, NavBody.Ice, .10f, true); }
         b.LookAt = you ? You : c with { Y = -46 }; b.LookShare = .9f; b.LampTint = NavBody.Ice; b.Lamp = 1.2f + .3f * push; b.Roll = 2.5f * hold; b.Smile = you ? 1 : .35f; if (At(.15f)) Say("ПИШИТЕ", 1.8f);
+    }
+    /// <summary>He holds up a fan of cards: one open palm above his head, the light goes up from it, and he looks at what the person chooses.</summary>
+    private void Fanning()
+    {
+        float on = Smooth(.1f, .4f, at) * (1 - Smooth(letAt, letAt + .3f, at)); if (on > .05f) { b.Hand[1] = Up(1, .55f); b.HandHard[1] = 16; b.Fist(1, .12f); } var palm = b.HandNow[1] + new Vector3(0, -2, 6); Beam(palm, new(-.12f, 0, 1), 40, 34 * on, .8f * on, NavBody.Ice, .10f, true); b.LookAt = You; b.Lamp = 1.4f; b.LampTint = NavBody.Ice; b.Smile = .8f; b.Big = 1.05f; if (At(.1f)) Say("ВЫБИРАЙТЕ", 2);
     }
     private void Pointing()
     {

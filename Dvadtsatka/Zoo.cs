@@ -12,7 +12,7 @@ namespace Dvadtsatka;
 internal sealed class PetSettings { public bool On { get; set; } public double Size { get; set; } = 300; public Mood Mood { get; set; } = Mood.Bored; public double X { get; set; } = -1; public double Y { get; set; } = -1; }
 internal sealed class Settings
 {
-    public bool Follow { get; set; } = true; public bool Wander { get; set; } = true; public bool Top { get; set; } = true; public bool Typing { get; set; } = true; public bool Together { get; set; } = true; public bool Cap { get; set; } public Dictionary<string, PetSettings> Pets { get; set; } = []; public NoteSettings Notes { get; set; } = new();
+    public bool Follow { get; set; } = true; public bool Wander { get; set; } = true; public bool Top { get; set; } = true; public bool Typing { get; set; } = true; public bool Together { get; set; } = true; public bool Cap { get; set; } public Dictionary<string, PetSettings> Pets { get; set; } = []; public NoteSettings Notes { get; set; } = new(); public FavSettings Favourites { get; set; } = new();
     // the first version knew one pet and kept these on the outside
     public double? Size { get; set; } public Mood? Mood { get; set; } public double? X { get; set; } public double? Y { get; set; }
     private static string File_ => Environment.GetEnvironmentVariable("PET_SETTINGS") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Dvadtsatka", "settings.json");
@@ -26,10 +26,19 @@ internal sealed class Settings
     public void Save() { try { Directory.CreateDirectory(Path.GetDirectoryName(File_)!); File.WriteAllText(File_, JsonSerializer.Serialize(this, Tidy)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.WriteLine(e.Message); } }
 }
 
+/// <summary>A family of pets with a look of its own; Pets are ids of Kind.All. The robots are always here, the others come from files.</summary>
+internal sealed record Series(string Id, string Name, bool Own, IReadOnlyList<string> Pets)
+{
+    public static IReadOnlyList<Series> All { get; private set; } = [new("robots", "Роботы", true, ["robot", "navigator", "rover"])];
+    /// <summary>The files have changed: the lists of series and of pets are made again.</summary>
+    public static void Again() { All = [All[0], .. Pack.All.Select(p => new Series(p.Id, p.Name, false, [.. p.Pets.Select(g => g.Id)]))]; Kind.Again(); }
+}
+
 /// <summary>A kind of pet: its name, what the main button does, how it thinks and how it is drawn.</summary>
 internal sealed record Kind(string Id, string Name, string MainTitle, Geometry MainSign, float Aspect, double Air, Func<Mind> Mind, Func<Mind, Drawer> Drawer, IReadOnlyList<(string Id, string Name)> Scenes)
 {
-    public static readonly IReadOnlyList<Kind> All =
+    public static IReadOnlyList<Kind> All { get; private set; } = Robots(); public static void Again() => All = [.. All.Take(3), .. Pack.All.SelectMany(p => p.Pets).Select(g => new Kind(g.Id, g.Name, g.MainName, Signs.Star, GuestRenderer.Aspect, GuestRenderer.Air, () => new GuestBrain(g), m => new GuestDrawer((GuestBrain)m), [.. g.Acts.Select(a => (a.Id, a.Name))]))];
+    private static Kind[] Robots() =>
     [
         new("robot", "Двадцатка", "Бросить кубик", Signs.Die, Renderer.Aspect, Renderer.Air, () => new Brain(), m => new RobotDrawer((Brain)m), [.. Brain.Book.Where(b => b.Name.Length > 0).Select(b => (b.Scene.ToString(), b.Name))]),
         new("navigator", "Навигатор", "В путь!", Signs.Compass, NavRenderer.Aspect, NavRenderer.Air, () => new NavBrain(), m => new NavDrawer((NavBrain)m), [.. NavBrain.Book.Where(b => b.Name.Length > 0).Select(b => (b.Scene.ToString(), b.Name))]),
@@ -45,8 +54,8 @@ internal sealed class Zoo : IDisposable
 
     public Zoo(string? statsFile = null)
     {
-        stats = statsFile; Crew.Together = Set.Together; ear = new HwndSource(new HwndSourceParameters("Двадцатка: значок") { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 | 0x08000000, Width = 1, Height = 1 }); ear.AddHook(Hear); tray = new Tray(ear.Handle, "Питомцы"); if (Set.Typing) Native.ListenKeys(ear.Handle, true);
-        foreach (var k in Kind.All) if (Of(k.Id).On) Call(k.Id, true); if (pets.Count == 0) Call("robot", true);
+        stats = statsFile; Crew.Together = Set.Together; Pack.Begin(); ear = new HwndSource(new HwndSourceParameters("Двадцатка: значок") { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 | 0x08000000, Width = 1, Height = 1 }); ear.AddHook(Hear); tray = new Tray(ear.Handle, "Питомцы"); if (Set.Typing) Native.ListenKeys(ear.Handle, true);
+        foreach (var k in Kind.All) if (Of(k.Id).On) Call(k.Id, true); if (pets.Count == 0) Call("robot", true); Dress();
         Notes = new NoteDesk(Set.Notes, new Hands(this)); Notes.Begin(); Keys(true);
     }
     // ---- the shortcuts work in every program
@@ -57,19 +66,48 @@ internal sealed class Zoo : IDisposable
     public PetSettings Of(string kind) => Set.Pets.TryGetValue(kind, out var s) ? s : Set.Pets[kind] = new();
     public void Call(string kind, bool here)
     {
-        Of(kind).On = here; if (!here) { if (pets.Remove(kind, out var p)) p.Close(); return; } if (pets.ContainsKey(kind)) return; if (Hidden) HideAll(false);
-        var n = new Pet(this, Kind.All.First(k => k.Id == kind), Of(kind), kind == "robot" || stats is null ? stats : stats + "." + kind); pets[kind] = n; n.Closed += (_, e) => { bad ??= e; if (pets.TryGetValue(kind, out var cur) && cur == n) pets.Remove(kind); Set.Save(); if (e is not null || leaving && pets.Count == 0) Finish(); };
+        Of(kind).On = here; if (!here) { if (pets.Remove(kind, out var p)) p.Close(); Dress(); return; } if (pets.ContainsKey(kind)) return; if (Hidden) HideAll(false);
+        if (Kind.All.FirstOrDefault(k => k.Id == kind) is not { } sort) return; /* its series was taken away */ var n = new Pet(this, sort, Of(kind), kind == "robot" || stats is null ? stats : stats + "." + kind); pets[kind] = n; Dress(); n.Closed += (_, e) => { bad ??= e; if (pets.TryGetValue(kind, out var cur) && cur == n) pets.Remove(kind); Set.Save(); if (e is not null || leaving && pets.Count == 0) Finish(); };
     }
-    public void HideAll(bool hide) { Hidden = hide; foreach (var p in pets.Values) p.Hidden = hide; if (!hide && pets.Count == 0) Call(last, true); tray?.Tip(hide ? "Питомцы спрятаны. Щёлкните, чтобы вернуть" : "Питомцы"); }
-    public void Quit() { if (leaving) return; leaving = true; Menu?.Close(); Notes.Quit(); Keys(false); if (pets.Count == 0) { Finish(); return; } foreach (var p in pets.Values.ToArray()) p.Close(); }
+    public void HideAll(bool hide) { Hidden = hide; foreach (var p in pets.Values) p.Hidden = hide; if (!hide && pets.Count == 0) Call(Kind.All.Any(k => k.Id == last) ? last : "robot", true); tray?.Tip(hide ? "Питомцы спрятаны. Щёлкните, чтобы вернуть" : "Питомцы"); }
+    public void Quit() { if (leaving) return; leaving = true; Menu?.Close(); Fan?.Close(); Favs?.Close(); Packs?.Close(); Notes.Quit(); Keys(false); if (pets.Count == 0) { Finish(); return; } foreach (var p in pets.Values.ToArray()) p.Close(); }
     private void Finish() { Set.Save(); tray?.Dispose(); tray = null; Ended?.Invoke(bad); } public void Dispose() { tray?.Dispose(); tray = null; ear.Dispose(); }
 
     /// <summary>Opens beside a pet, or beside the mouse when called from the sign near the clock.</summary>
     public PetMenu OpenMenu(string kind, Pet? pet)
     {
-        Menu?.Close(); last = kind; if (!Native.ForegroundIsMine) Notes.Behind = Native.Foreground; var c = Native.Cursor; var box = pet?.Box() ?? new Rect(c.X - 4, c.Y - 4, 8, 8); int cx = (int)(box.X + box.Width / 2), cy = (int)(box.Y + box.Height / 2); var a = Native.WorkArea(cx, cy); double k = Native.Scale(cx, cy);
+        Menu?.Close(); last = kind; Dress(); if (!Native.ForegroundIsMine) Notes.Behind = Native.Foreground; var c = Native.Cursor; var box = pet?.Box() ?? new Rect(c.X - 4, c.Y - 4, 8, 8); int cx = (int)(box.X + box.Width / 2), cy = (int)(box.Y + box.Height / 2); var a = Native.WorkArea(cx, cy); double k = Native.Scale(cx, cy);
         Rect Unit(double l, double t, double w, double h) => new(l / k, t / k, w / k, h / k); var m = new PetMenu(new Host(this, kind), Skin.For(kind, Light, SystemParameters.HighContrast, SystemParameters.ClientAreaAnimation), Unit(a.L, a.T, a.R - a.L, a.B - a.T), Unit(box.X, box.Y, box.Width, box.Height), k);
         Menu = m; pet?.Listen(true); m.Closed += () => { if (Menu == m) Menu = null; pet?.Listen(false); }; m.Show(); return m;
+    }
+    // ---- series from files
+    /// <summary>Notes and fan are dressed as the series one had to do with last; when none of its pets is here, as the first one that is.</summary>
+    private void Dress() => Look.Now = Pack.LookOf(pets.ContainsKey(last) || pets.Count == 0 ? last : pets.Keys.First());
+    public PackBox? Packs { get; private set; } /// <summary>Where a series is added, in the middle of the screen where the mouse is.</summary>
+    public PackBox OpenPacks()
+    {
+        if (Packs is { Closing: false } was) { was.Activate(); return was; } var c = Native.Cursor; var a = Native.WorkArea(c.X, c.Y); double k = Native.Scale(c.X, c.Y); var area = new Rect(a.L / k, a.T / k, (a.R - a.L) / k, (a.B - a.T) / k); var b = new PackBox(k, SystemParameters.HighContrast, SystemParameters.ClientAreaAnimation) { Area = area, Came = Came, Went = Gone }; Packs = b; b.Gone += _ => { if (Packs == b) Packs = null; };
+        b.Stand(new(area.X + (area.Width - PackBox.Wide) / 2, area.Y + (area.Height - PackBox.High) / 2, PackBox.Wide, PackBox.High)); b.Show(true); return b;
+    }
+    /// <summary>A new series is here: its pets come at once, two at most, the others wait in the menu.</summary>
+    private void Came(Pack p) { foreach (var g in p.Pets) if (pets.Remove(g.Id, out var old)) old.Close(); Pack.Accept(p); if (Hidden) HideAll(false); foreach (var g in p.Pets.Take(2)) { if (!Set.Pets.ContainsKey(g.Id)) Set.Pets[g.Id] = new() { Mood = Mood.Calm }; Call(g.Id, true); } last = p.Pets[0].Id; Dress(); Set.Save(); }
+    private void Gone(Pack p) { foreach (var g in p.Pets) { if (pets.Remove(g.Id, out var old)) old.Close(); Set.Pets.Remove(g.Id); } if (last.StartsWith(p.Id + ".")) last = "robot"; Pack.Remove(p); if (pets.Count == 0) Call("robot", true); Dress(); Set.Save(); }
+
+    // ---- the favourites
+    public Fan? Fan { get; private set; } public FavBox? Favs { get; private set; }
+    /// <summary>A click on a pet: does it open the fan? The empty one is shown once, so that one knows it is there.</summary>
+    public bool Clicked(string kind, Pet pet) { var f = Set.Favourites; if (!f.Click || f.All.Count == 0 && f.Offered) return false; f.Offered = true; OpenFan(kind, pet); return true; }
+    public void OpenFan(string kind, Pet? pet)
+    {
+        Menu?.Close(); Fan?.Close(); Set.Favourites.Offered = true; last = kind; Dress(); nint front = Native.ForegroundIsMine ? 0 : Native.Foreground; var c = Native.Cursor; var box = pet?.Box() ?? new Rect(c.X - 60, c.Y - 60, 120, 120); int cx = (int)(box.X + box.Width / 2), cy = (int)(box.Y + box.Height / 2); var a = Native.WorkArea(cx, cy); double k = Native.Scale(cx, cy); var l = pet?.Lamp();
+        var f = new Fan(Set.Favourites, (Look.Now is { } own && !SystemParameters.HighContrast ? own.Sheet(Glow.Ice, SystemParameters.ClientAreaAnimation) : Skin.For(kind, false, SystemParameters.HighContrast, SystemParameters.ClientAreaAnimation)), new(a.L / k, a.T / k, (a.R - a.L) / k, (a.B - a.T) / k), new(box.X / k, box.Y / k, box.Width / k, box.Height / k), l is { } p ? new(p.X / k, p.Y / k) : null, k) { Settings = () => OpenFavs(kind) };
+        Fan = f; pet?.Listen(true); if (pet is not null && kind != "robot") pet.Do(m => m.Work(Chore.Fan, null, null)); f.Closed += () => { if (Fan == f) Fan = null; pet?.Listen(false); pet?.Do(m => m.Work(Chore.Release, null, null)); Set.Save(); if (f.ByHand && front != 0 && Favs is null && Native.ForegroundIsMine) LayeredWindow.SetForegroundWindow(front); }; f.Show();
+    }
+    /// <summary>Where the favourites are chosen, in the middle of the screen where the mouse is.</summary>
+    public void OpenFavs(string kind)
+    {
+        if (Favs is { Closing: false } was) { was.Activate(); return; } var c = Native.Cursor; var a = Native.WorkArea(c.X, c.Y); double k = Native.Scale(c.X, c.Y); var area = new Rect(a.L / k, a.T / k, (a.R - a.L) / k, (a.B - a.T) / k); var b = new FavBox(Set.Favourites, k, SystemParameters.HighContrast, SystemParameters.ClientAreaAnimation) { Area = area, Changed = Set.Save }; b.List.Web(); Favs = b; b.Gone += _ => { if (Favs == b) Favs = null; Set.Save(); };
+        b.Stand(new(area.X + (area.Width - FavBox.Wide) / 2, area.Y + (area.Height - FavBox.High) / 2, FavBox.Wide, FavBox.High)); b.Show(true);
     }
     private static bool Light { get { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); return k?.GetValue("AppsUseLightTheme") is not 0; } }
 
@@ -87,8 +125,9 @@ internal sealed class Zoo : IDisposable
     /// <summary>The menu's view of one pet.</summary>
     private sealed class Host(Zoo z, string kind) : IMenuHost
     {
-        private readonly Kind k = Dvadtsatka.Kind.All.First(x => x.Id == kind); private Pet? P => z.pets.GetValueOrDefault(kind); private Settings S => z.Set;
-        public string Kind => kind; public string MainTitle => k.MainTitle; public Geometry MainSign => k.MainSign; public IReadOnlyList<(string Id, string Name)> Scenes => k.Scenes; public IReadOnlyList<(string Kind, string Name)> Pets => [.. Dvadtsatka.Kind.All.Select(x => (x.Id, x.Name))];
+        public void AddSeries() => z.OpenPacks(); private readonly Kind k = Dvadtsatka.Kind.All.First(x => x.Id == kind); private Pet? P => z.pets.GetValueOrDefault(kind); private Settings S => z.Set;
+        public string Kind => kind; public string MainTitle => k.MainTitle; public Geometry MainSign => k.MainSign; public IReadOnlyList<(string Id, string Name)> Scenes => k.Scenes; public IReadOnlyList<(string Kind, string Name)> Pets => [.. Dvadtsatka.Kind.All.Select(x => (x.Id, x.Name))]; public IReadOnlyList<Series> Families => Series.All;
+        public int FavCount => S.Favourites.All.Count; public void OpenFavs() { z.Free(); if (S.Favourites.All.Count > 0) z.OpenFan(kind, z.Hidden ? null : P); else z.OpenFavs(kind); }
         private void Do(Action<Mind> a) { if (z.Hidden) z.HideAll(false); if (P is null) z.Call(kind, true); P!.Listen(false); P.Do(a); } // the menu is still fading out: the pet need not wait for it
         public IReadOnlyList<(string Id, string Name)> Duets => Company.Menu(kind, z.pets.ContainsKey);
         public void PlayDuet(string id) { if (z.Hidden) z.HideAll(false); foreach (var p in z.pets.Values) { p.Listen(false); p.Do(m => m.Calm()); } z.Crew.Ask(Enum.Parse<Duo>(id)); }
@@ -97,10 +136,10 @@ internal sealed class Zoo : IDisposable
         public double Size { get => z.Of(kind).Size; set { z.Of(kind).Size = value; P?.Grow(z.Menu?.Panel); } } public bool Here(string x) => z.pets.ContainsKey(x); public void Call(string x, bool here) => z.Call(x, here); public bool Hidden => z.Hidden; public void HideAll(bool hide) => z.HideAll(hide); public void Quit() => z.Quit(); public void Kept() => z.Set.Save();
         public bool this[Option o]
         {
-            get => o switch { Option.Follow => S.Follow, Option.Typing => S.Typing, Option.Together => S.Together, Option.Wander => S.Wander, Option.Cap => S.Cap, Option.Top => S.Top, Option.NoteSound => S.Notes.Sound, Option.NoteEarly => S.Notes.Early, Option.NoteQuiet => S.Notes.Quiet, _ => Autostart };
+            get => o switch { Option.Follow => S.Follow, Option.Typing => S.Typing, Option.Together => S.Together, Option.Wander => S.Wander, Option.Cap => S.Cap, Option.Top => S.Top, Option.NoteSound => S.Notes.Sound, Option.NoteEarly => S.Notes.Early, Option.NoteQuiet => S.Notes.Quiet, Option.Spheres => S.Favourites.Spheres, _ => Autostart };
             set
             {
-                switch (o) { case Option.Follow: S.Follow = value; break; case Option.Typing: S.Typing = value; Native.ListenKeys(z.ear.Handle, value); break; case Option.Wander: S.Wander = value; break; case Option.Together: S.Together = z.Crew.Together = value; break; case Option.Cap: S.Cap = value; break; case Option.Top: S.Top = value; break; case Option.Autostart: Autostart = value; break; case Option.NoteSound: S.Notes.Sound = value; if (value) Chime.Ring(); break; case Option.NoteEarly: S.Notes.Early = value; break; case Option.NoteQuiet: S.Notes.Quiet = value; break; }
+                switch (o) { case Option.Follow: S.Follow = value; break; case Option.Typing: S.Typing = value; Native.ListenKeys(z.ear.Handle, value); break; case Option.Wander: S.Wander = value; break; case Option.Together: S.Together = z.Crew.Together = value; break; case Option.Cap: S.Cap = value; break; case Option.Top: S.Top = value; break; case Option.Autostart: Autostart = value; break; case Option.NoteSound: S.Notes.Sound = value; if (value) Chime.Ring(); break; case Option.NoteEarly: S.Notes.Early = value; break; case Option.NoteQuiet: S.Notes.Quiet = value; break; case Option.Spheres: S.Favourites.Spheres = value; break; }
                 foreach (var p in z.pets.Values) p.Obey();
             }
         }
@@ -108,10 +147,10 @@ internal sealed class Zoo : IDisposable
     /// <summary>What the notes can ask of the pets that are here.</summary>
     private sealed class Hands(Zoo z) : IPetHands
     {
-        private readonly System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher; public bool Hidden => z.Hidden || z.pets.Count == 0; private Pet? P(string k) => z.Hidden ? null : z.pets.GetValueOrDefault(k); public Rect? Where(string k) => P(k)?.Box(); public Point? Lamp(string k) => P(k)?.Lamp(); public bool Autostart { get => Zoo.Autostart; set { Zoo.Autostart = value; z.Set.Save(); } }
+        private readonly System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher; public bool Hidden => z.Hidden || z.pets.Count == 0; private Pet? P(string k) => z.Hidden ? null : z.pets.GetValueOrDefault(k) ?? (z.pets.Keys.Any(Series.All[0].Pets.Contains) ? null : z.pets.OrderBy(p => p.Key).ElementAtOrDefault((k switch { "rover" => 0, "navigator" => 1, _ => 2 }) % Math.Max(1, z.pets.Count)).Value); /* without the robots the guests do their work */ public Rect? Where(string k) => P(k)?.Box(); public Point? Lamp(string k) => P(k)?.Lamp(); public bool Autostart { get => Zoo.Autostart; set { Zoo.Autostart = value; z.Set.Save(); } }
         public bool Do(Chore c, Point? at, Action<Point>? ready)
         {
-            string[] who = c switch { Chore.Take or Chore.Bring or Chore.Soon or Chore.Found or Chore.Open or Chore.Offer => ["rover"], Chore.Wave or Chore.Choose => ["robot"], Chore.Hold or Chore.Point => ["navigator"], _ => ["robot", "navigator", "rover"] }; var l = who.Select(P).OfType<Pet>().ToArray(); if (l.Length == 0) return false; Action? moment = null;
+            string[] who = c switch { Chore.Take or Chore.Bring or Chore.Soon or Chore.Found or Chore.Open or Chore.Offer => ["rover"], Chore.Wave or Chore.Choose => ["robot"], Chore.Hold or Chore.Point => ["navigator"], _ => ["robot", "navigator", "rover"] }; var l = who.Select(P).OfType<Pet>().Distinct().ToArray(); if (l.Length == 0) return false; Action? moment = null;
             if (ready is not null) { var p = l[0]; moment = () => ui.BeginInvoke(() => ready(p.Lamp())); var late = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(6) }; late.Tick += (_, _) => { late.Stop(); ready(p.Lamp()); }; late.Start(); } // whatever happens to the scene, the card comes
             foreach (var p in l) p.Do(m => m.Work(c, at is { } a ? new Vector2((float)a.X, (float)a.Y) : null, moment)); return true;
         }

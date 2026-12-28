@@ -91,7 +91,7 @@ internal sealed partial class Brain : Mind
             if (hasTarget) { var to = target - Position; float l = to.Length(); flyFor += dt; if (l < 12 * k && Velocity.Length() < 70 * k || flyFor > 12) hasTarget = false; else want = to / Math.Max(l, .01f) * Math.Min(420 * k * flySpeed, l * 1.3f * flySpeed); want = Around(want); } if (hold is { } h0) { want = (h0 - Position) * 11; float m0 = 1000 * k; if (want.Length() > m0) want *= m0 / want.Length(); want += holdV; hasTarget = false; }
             Velocity += (want - Velocity) * (1 - MathF.Exp(-dt * (hold is not null ? 24 : hasTarget ? 2.6f * flySpeed : 3.4f)));
         }
-        Position += Velocity * dt;
+        Position += Velocity * dt; Over(dt);
         if (!Dragged && !free) { var c = Clamp(Position); if (c.X != Position.X) Velocity.X *= -.45f; if (c.Y != Position.Y) Velocity.Y *= -.45f; Position += (c - Position) * (1 - MathF.Exp(-dt * 18)); if ((c - Position).Length() < .6f) Position = c; }
         if (spin > 0) spin = Math.Max(0, spin - dt * (420 + 1.6f * spin));
 

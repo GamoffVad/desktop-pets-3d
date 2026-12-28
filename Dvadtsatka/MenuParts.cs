@@ -11,16 +11,33 @@ namespace Dvadtsatka;
 /// <summary>Colours of the menu. Dark is the glass of the robot's face, light is its porcelain; the accent belongs to the pet. High contrast takes the colours the person chose in Windows.</summary>
 internal sealed record Skin(Color Panel, Color Edge, Color Card, Color Hover, Color Ink, Color Soft, Color Track, Color Danger, Color Accent, Color OnAccent, bool Contrast, bool Motion)
 {
+    /// <summary>The dress of a series from a file; null: the robots.</summary>
+    public Look? Look { get; init; } public double Bend => Contrast ? 1 : Look?.Round ?? 1; public bool Glassy => Look is null || Look.Cloth == Dvadtsatka.Look.Of.Glass;
     private static Color C(uint x) => Color.FromRgb((byte)(x >> 16), (byte)(x >> 8), (byte)x);
     public static Skin For(string kind, bool light, bool contrast, bool motion)
     {
         if (contrast) return new(SystemColors.WindowColor, SystemColors.WindowTextColor, SystemColors.WindowColor, SystemColors.WindowColor, SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.HighlightColor, SystemColors.HighlightTextColor, true, motion);
+        if (Pack.Find(kind) is { } guest) { var s = guest.Pack.Look.Menu(light, motion); return guest.Accent is { } own && Look.Clear(own, s.Panel) >= 3 && Look.Clear(own, s.Card) >= 3 ? s with { Accent = own, OnAccent = Look.Clear(own, Colors.White) >= 4.5 ? Colors.White : Colors.Black } : s; }
         var (dark, day) = kind switch { "navigator" => (0xFFB05Cu, 0xA4500Eu), "rover" => (0x86E3A6u, 0x1D7443u), _ => (0x4CD2FAu, 0x08718Fu) };
         return light ? new(C(0xF6F3EE), C(0xD9D3C8), C(0xFFFFFF), C(0xE9E4DB), C(0x1B2126), C(0x59636C), C(0xBDB6AA), C(0xB4341F), C(day), C(0xFFFFFF), false, motion)
                      : new(C(0x15191D), C(0x323B43), C(0x20262C), C(0x2D363E), C(0xF3F0EA), C(0xA9B3BB), C(0x47525C), C(0xFF8570), C(dark), C(0x0B1B21), false, motion);
     }
     /// <summary>The colours of a note: dark glass, the light in it has the colour of the note.</summary>
-    public static Skin Glass(Glow g, bool contrast, bool motion) => contrast ? For("", false, true, motion) : new(C(0x17222D), C(0x9FC4DC), C(0x263541), C(0x344753), C(0xF3F6F8), C(0xA7B6C2), C(0x4A5C69), C(0xFF8570), C(g switch { Glow.Mint => 0x86E3A6u, Glow.Amber => 0xFFB95Eu, Glow.Rose => 0xFF93AAu, Glow.Violet => 0xBCA6FFu, Glow.White => 0xE6EDF2u, _ => 0x5CD8FAu }), C(0x0C1A21), false, motion);
+    public static Skin Glass(Glow g, bool contrast, bool motion) => contrast ? For("", false, true, motion) : Look.Now is { } own ? own.Sheet(g, motion) : new(C(0x17222D), C(0x9FC4DC), C(0x263541), C(0x344753), C(0xF3F6F8), C(0xA7B6C2), C(0x4A5C69), C(0xFF8570), C(g switch { Glow.Mint => 0x86E3A6u, Glow.Amber => 0xFFB95Eu, Glow.Rose => 0xFF93AAu, Glow.Violet => 0xBCA6FFu, Glow.White => 0xE6EDF2u, _ => 0x5CD8FAu }), C(0x0C1A21), false, motion);
+    /// <summary>The letters of the series; null: the usual ones.</summary>
+    public Typeface? Face(bool bold) => Contrast || Look?.Font is not { } f ? null : new(f, FontStyles.Normal, bold ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal);
+    /// <summary>The surface over the bare colour: fibres of paper and an inner line as if drawn by hand, or a shine of glass.</summary>
+    public void Cloth(DrawingContext d, Rect r, double round, double strong = 1)
+    {
+        if (Contrast || Look is null || Look.Cloth == Dvadtsatka.Look.Of.Plain) return; if (Look.Cloth == Dvadtsatka.Look.Of.Glass) { var g = new LinearGradientBrush(Color.FromArgb((byte)(26 * strong), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90); g.Freeze(); d.DrawRoundedRectangle(g, null, r, round, round); return; }
+        d.DrawRoundedRectangle(Fibres(Ink), null, r, round, round); double i = Math.Min(4, r.Width / 20); var q = new Rect(r.X + i, r.Y + i, Math.Max(1, r.Width - 2 * i), Math.Max(1, r.Height - 2 * i)); d.DrawRoundedRectangle(null, Line(Edge, 1, .38 * strong), q, Math.Max(1, round - i), Math.Max(1, round - i));
+    }
+    private static (Color, Brush)? kept; private static Brush Fibres(Color ink)
+    {
+        if (kept is { } k && k.Item1 == ink) return k.Item2; const int n = 256; var px = new byte[n * n * 4]; var rnd = new Random(7); void Dot(int x, int y, double a) { int o = ((y & 255) * n + (x & 255)) * 4; byte v = (byte)Math.Clamp(px[o + 3] + 255 * a, 0, 60); px[o + 3] = v; px[o] = (byte)(ink.B * v / 255); px[o + 1] = (byte)(ink.G * v / 255); px[o + 2] = (byte)(ink.R * v / 255); }
+        for (int i = 0; i < n * n; i++) if (rnd.Next(5) == 0) Dot(i % n, i / n, .012 + .02 * rnd.NextDouble()); for (int f = 0; f < 90; f++) { double x = rnd.Next(n), y = rnd.Next(n), a = rnd.NextDouble() * 7; for (int j = 0; j < 9 + f % 16; j++) { Dot((int)x, (int)y, .035); x += Math.Cos(a); y += Math.Sin(a); a += (rnd.NextDouble() - .5) * .5; } }
+        var b = BitmapSource.Create(n, n, 96, 96, PixelFormats.Pbgra32, null, px, n * 4); b.Freeze(); var br = new ImageBrush(b) { TileMode = TileMode.Tile, ViewportUnits = BrushMappingMode.Absolute, Viewport = new(0, 0, n, n) }; br.Freeze(); kept = (ink, br); return br;
+    }
     public static Color Mix(Color a, Color b, double t) => Color.FromArgb((byte)(a.A + (b.A - a.A) * t), (byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
     public static Brush Fill(Color c, double alpha = 1) { var b = new SolidColorBrush(Color.FromArgb((byte)(c.A * Math.Clamp(alpha, 0, 1)), c.R, c.G, c.B)); b.Freeze(); return b; }
     public static Pen Line(Color c, double w, double alpha = 1) { var p = new Pen(Fill(c, alpha), w) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }; p.Freeze(); return p; }
@@ -44,7 +61,7 @@ internal static class Signs
         Clock = G("M12 3.6 A8.4 8.4 0 1 1 11.99 3.6 Z M12 7.4 V12.2 L15.4 14.2"), Bell = G("M5.4 17 H18.6 C17 15.4 17 13.6 17 11 A5 5 0 0 0 7 11 C7 13.6 7 15.4 5.4 17 Z M10 19.6 A2.2 2.2 0 0 0 14 19.6 M12 4 V6"), List = G("M4 6.2 L5.8 8 L8.8 4.8 M12 6.6 H20 M4 12.8 L5.8 14.6 L8.8 11.4 M12 13.2 H20 M4.4 19.6 H8.4 M12 19.6 H20"),
         Pin = G("M9 4 H15 L14.4 10 L17.4 13.4 H6.6 L9.6 10 Z M12 13.4 V20.4"), Dots = G("M5.6 12 A.6 .6 0 1 1 5.59 12 Z M12 12 A.6 .6 0 1 1 11.99 12 Z M18.4 12 A.6 .6 0 1 1 18.39 12 Z"), Cross = G("M6.4 6.4 L17.6 17.6 M17.6 6.4 L6.4 17.6"), Bin = G("M4.6 7 H19.4 M9.4 7 V4.4 H14.6 V7 M6.4 7 L7.4 20 H16.6 L17.6 7 M10.2 10.6 V16.4 M13.8 10.6 V16.4"), Plus = G("M12 5 V19 M5 12 H19"),
         Search = G("M10.6 4.4 A6.2 6.2 0 1 1 10.59 4.4 Z M15.2 15.2 L20 20"), Page = G("M6 3.6 H14 L18.6 8.2 V20.4 H6 Z M14 3.6 V8.2 H18.6 M9 12.4 H15.4 M9 16 H15.4"), Link = G("M10 14 L14 10 M11 7.6 L13.4 5.2 A3.7 3.7 0 0 1 18.8 10.6 L16.4 13 M13 16.4 L10.6 18.8 A3.7 3.7 0 0 1 5.2 13.4 L7.6 11"), Fold = G("M6 14.6 L12 8.6 L18 14.6"), Unfold = G("M6 9.4 L12 15.4 L18 9.4"),
-        Layers = G("M12 4 L20.4 8.6 L12 13.2 L3.6 8.6 Z M4.4 12.6 L12 16.8 L19.6 12.6 M4.4 16.2 L12 20.4 L19.6 16.2"), Undo = G("M8.4 4.6 L4.4 8.6 L8.4 12.6 M4.4 8.6 H14.4 A5 5 0 0 1 14.4 19 H9"), Copy = G("M8.6 8.6 H19.6 V20 H8.6 Z M15.4 8.6 V4.4 H4.4 V15.6 H8.6"), Repeat = G("M5 11 A7 7 0 0 1 18 8.6 M18.4 4.6 V8.8 H14.2 M19 13 A7 7 0 0 1 6 15.4 M5.6 19.4 V15.2 H9.8"), Box = G("M4 9 H20 V19.6 H4 Z M4 9 L6 4.6 H18 L20 9 M9.4 13 H14.6"), Note = G("M5 4.4 H19 V14.4 L14 19.6 H5 Z M19 14.4 H14 V19.6 M8.4 8.6 H15.6 M8.4 12 H12.4");
+        Star = G("M12 3.4 L14.6 9 L20.6 9.7 L16.1 13.8 L17.4 19.8 L12 16.8 L6.6 19.8 L7.9 13.8 L3.4 9.7 L9.4 9 Z"), Layers = G("M12 4 L20.4 8.6 L12 13.2 L3.6 8.6 Z M4.4 12.6 L12 16.8 L19.6 12.6 M4.4 16.2 L12 20.4 L19.6 16.2"), Undo = G("M8.4 4.6 L4.4 8.6 L8.4 12.6 M4.4 8.6 H14.4 A5 5 0 0 1 14.4 19 H9"), Copy = G("M8.6 8.6 H19.6 V20 H8.6 Z M15.4 8.6 V4.4 H4.4 V15.6 H8.6"), Repeat = G("M5 11 A7 7 0 0 1 18 8.6 M18.4 4.6 V8.8 H14.2 M19 13 A7 7 0 0 1 6 15.4 M5.6 19.4 V15.2 H9.8"), Box = G("M4 9 H20 V19.6 H4 Z M4 9 L6 4.6 H18 L20 9 M9.4 13 H14.6"), Note = G("M5 4.4 H19 V14.4 L14 19.6 H5 Z M19 14.4 H14 V19.6 M8.4 8.6 H15.6 M8.4 12 H12.4");
 }
 
 /// <summary>What the parts stand on: the menu of a pet or the card of a note.</summary>
@@ -219,7 +236,7 @@ internal sealed class PetCard(IDesk m, string title, ImageSource? picture, Func<
     public override bool Tick(double dt) { bool b = Go(ref on, get() ? 1 : 0, 13, dt); if (b) InvalidateVisual(); return base.Tick(dt) | b; }
     protected override void Paint(DrawingContext d)
     {
-        bool slim = ActualWidth < 130; double o = on, w = ActualWidth, h = ActualHeight, s = (slim ? 88 : 104) + 6 * Hover; Plate(d, S.Card); if (o > .01) d.DrawRoundedRectangle(Skin.Fill(S.Accent, S.Contrast ? 0 : .13 * o), Skin.Line(S.Accent, 2, o), new(1, 1, w - 2, h - 2), Round - 1, Round - 1);
+        bool slim = ActualWidth < 130 || M.Text(Title, 14, true, S.Ink).Width > ActualWidth - 74; double o = on, w = ActualWidth, h = ActualHeight, s = (slim ? 88 : 104) + 6 * Hover; Plate(d, S.Card); if (o > .01) d.DrawRoundedRectangle(Skin.Fill(S.Accent, S.Contrast ? 0 : .13 * o), Skin.Line(S.Accent, 2, o), new(1, 1, w - 2, h - 2), Round - 1, Round - 1);
         if (picture is not null) { d.PushOpacity(.5 + .5 * Math.Max(o, Hover * .7)); d.DrawImage(picture, new((w - s) / 2, (slim ? 52 : 60) - s / 2, s, s)); d.Pop(); }
         if (slim) { var c = M.Text(Title, 13.5, true, S.Ink, w - 8); d.DrawText(c, new((w - c.Width) / 2, 100)); EyeSwitch.EyeAt(d, S, (w - 44) / 2, h - 34, o); return; }
         var t = M.Text(Title, 14, true, S.Ink, w - 74); d.DrawText(t, new(14, h - 13 - t.Height)); EyeSwitch.EyeAt(d, S, w - 56, h - 36, o);

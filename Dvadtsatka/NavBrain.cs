@@ -68,7 +68,7 @@ internal sealed partial class NavBrain : Mind
 
         rays.Clear(); pins.Clear(); Social(dt); Travel(dt); Pet(dt, cv, cs); Circles(dt, cs); b.Clear();
         if (Dragged || !standing) fidget = null; else if (Asleep) Sleep(dt); else { Idle(dt, cs); Choose(dt); }
-        Pose.Ball = null; RunScene(dt); if (Dragged || !standing) Carried(dt);
+        Pose.Ball = null; RunScene(dt); if (leapAt >= 0) LeapPose(); if (Dragged || !standing) Carried(dt);
         if (cs > 60 && Flat(cur - b.TipNow) < 8 && !Asleep) b.Whip(Math.Clamp(curV.X * .9f, -260, 260) * dt * 20); // the pointer plucks the antenna
 
         Try?.Invoke(b); b.Step(dt, standing ? Velocity.X / Px : 0);
@@ -88,14 +88,15 @@ internal sealed partial class NavBrain : Mind
         if ((look -= dt) < 0) { look = .25f; var was = window; window = onWindow || !standing ? Window?.Invoke() : null; if (onWindow && (window is not { } w || was is { } v && MathF.Abs(v.T - w.T) > 60 * Px || Position.X < w.L || Position.X > w.R || w.T < Area.T + Tall * Px)) { onWindow = false; standing = false; } } // the window went away from under the feet
         if (Dragged)
         {
-            raise = raised = 0; if (scene is not null) EndScene(); walking = standing = onWindow = false; idleFor = 0; Velocity = (DragTo - Position) * 14; Position += Velocity * dt; var c = Clamp(Position); Position += (c - Position) * (1 - MathF.Exp(-dt * 18));
+            leapAt = -1; raise = raised = 0; if (scene is not null) EndScene(); walking = standing = onWindow = false; idleFor = 0; Velocity = (DragTo - Position) * 14; Position += Velocity * dt; var c = Clamp(Position); Position += (c - Position) * (1 - MathF.Exp(-dt * 18));
             float s = MathF.Sign(Velocity.X); if (MathF.Abs(Velocity.X) > 330 * Px && s != shakeSign) { shakeSign = s; shakes++; shakeLeft = .7f; } if ((shakeLeft -= dt) < 0) shakes = 0; if (shakes >= 6) dizzy = 4; return;
         }
         if (!standing)
         {
-            raise = raised = 0; float before = Position.Y + Middle * Px; Velocity.Y = Math.Min(Velocity.Y + 1500 * Px * dt, 1500 * Px); Velocity.X = Math.Clamp(Velocity.X, -900 * Px, 900 * Px); Position += Velocity * dt; Sides(); float after = Position.Y + Middle * Px, floor = Area.B; bool top = window is { } w && before <= w.T + 6 * Px && w.T > Area.T + Tall * Px && Position.X > w.L + 34 * Px && Position.X < w.R - 34 * Px && w.T < Area.B - 8 * Px; if (top) floor = window!.Value.T;
+            leapAt = -1; raise = raised = 0; float before = Position.Y + Middle * Px; Velocity.Y = Math.Min(Velocity.Y + 1500 * Px * dt, 1500 * Px); Velocity.X = Math.Clamp(Velocity.X, -900 * Px, 900 * Px); Position += Velocity * dt; Sides(); float after = Position.Y + Middle * Px, floor = Area.B; bool top = window is { } w && before <= w.T + 6 * Px && w.T > Area.T + Tall * Px && Position.X > w.L + 34 * Px && Position.X < w.R - 34 * Px && w.T < Area.B - 8 * Px; if (top) floor = window!.Value.T;
             if (after < floor) return; Position.Y = floor - Middle * Px; onWindow = top; standing = true; float hit = Velocity.Y / Px; Velocity.Y = 0; b.Bump(-Math.Min(hit / 130, 5)); b.Whip(R(-60, 60), 90); if (hit > 160) { b.Throw(hit * R(.12f, .2f)); Puffs(48, 6); } if (dizzy > 0) { dizzy = 0; Begin(NavScene.Dizzy); } else if (hit > 700) Begin(NavScene.Fell); return;
         }
+        if (leapAt >= 0) { Leaping(dt); glide = 0; stick = null; return; }
         if (raise <= 0 && raised > 14 * Px) { raised = 0; stick = null; standing = false; return; } raised = raise; raise = 0; Position.Y = Ground - raised; Velocity.Y = 0; // the thing he stood on is gone: he falls
         if (Wander && !Attend && !Asleep && scene is null && !walking && shakeAt < 0 && (wanderIn -= dt) < 0) { wanderIn = R(22, 55); for (int i = 0; i < 8; i++) { float x = R(Left, Right); if (MathF.Abs(x - Position.X) > 70 * Px && MathF.Abs(x - cursorNow.X) > 70 * Px && !Covered(new(x, Position.Y))) { Walk(x, rnd.Next(4) == 0 ? 150 : 70); break; } } }
         float want = glide * Px; if (walking) { float d = goalX - Position.X; goFor += dt; if (MathF.Abs(d) < 3 * Px && MathF.Abs(Velocity.X) < 16 * Px || goFor > 40) walking = false; else want = Blocked(MathF.Sign(d), dt) ? 0 : MathF.Sign(d) * Math.Min(goalPace * Px, MathF.Abs(d) * 2.4f); }

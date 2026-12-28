@@ -10,7 +10,7 @@ internal sealed class SignButton(IDesk m, string title, Geometry sign, Func<bool
 {
     private double lit = on?.Invoke() == true ? 1 : 0; protected override double Round => 8; public string? Hint => key is null ? Title : Title + "  " + key; public Geometry Sign_ { get; set; } = sign; protected override bool? Is => on?.Invoke(); public bool Solid { get; init; } protected override AutomationControlType Kind => on is null ? AutomationControlType.Button : AutomationControlType.CheckBox;
     public override bool Tick(double dt) { bool b = Go(ref lit, on?.Invoke() == true ? 1 : 0, 15, dt); if (b) InvalidateVisual(); return base.Tick(dt) | b; }
-    protected override void Paint(DrawingContext d) { if (Solid) d.DrawRoundedRectangle(Skin.Fill(S.Contrast ? S.Panel : Color.FromRgb(0x1C, 0x29, 0x34), .94), null, All, Round, Round); Plate(d, S.Card, 0); Sign(d, Sign_, Math.Round((ActualWidth - size) / 2), Math.Round((ActualHeight - size) / 2), size, Skin.Mix(Skin.Mix(S.Soft, danger ? S.Danger : S.Ink, Hover), S.Accent, lit), 1.5); }
+    protected override void Paint(DrawingContext d) { if (Solid) d.DrawRoundedRectangle(Skin.Fill(S.Contrast || S.Look is not null ? S.Panel : Color.FromRgb(0x1C, 0x29, 0x34), .94), null, All, Round, Round); Plate(d, S.Card, 0); Sign(d, Sign_, Math.Round((ActualWidth - size) / 2), Math.Round((ActualHeight - size) / 2), size, Skin.Mix(Skin.Mix(S.Soft, danger ? S.Danger : S.Ink, Hover), S.Accent, lit), 1.5); }
 }
 
 /// <summary>A button with a word, slim.</summary>

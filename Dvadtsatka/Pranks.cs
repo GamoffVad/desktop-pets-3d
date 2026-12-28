@@ -125,7 +125,7 @@ internal sealed partial class Brain
 internal sealed partial class NavBrain
 {
     /// <summary>He stands on something: how far his ground is lifted, pixels; and a place on the screen he is tied to.</summary>
-    private float raise, raised; private float? stick; private float apart;
+    private float raise, raised, lifted; private float? stick; private float apart;
     private void Track(float x, float v = 0, float most = 90) { float g = v / Px + Math.Clamp((x - Position.X) / Px * 4.5f, -most, most); glide = MathF.Abs(g) < 1.2f ? 0 : g; }
     private float Hit(float a, float fade = 7) => at < a ? 0 : MathF.Exp(-(at - a) * fade);
     /// <summary>Where he stands in a scene with the rover, seen from it: 1 right, -1 left.</summary>
@@ -134,8 +134,13 @@ internal sealed partial class NavBrain
     private void Prank(Duet d, float dt)
     {
         if (Crowd[2] is not { } c || d.A is not null && Crowd[0] is null) { EndScene(); return; } double now = Crew!.Clock(); float t = d.T0 is { } z ? (float)(now - z) : -1; if (t >= d.Length) { EndScene(); return; } still = Math.Min(still, 20); idleFor = 0; at = Math.Max(0, t); was = duoWas; duoWas = t < 0 ? -1 : t;
-        int s = SideOf(d), f = d.Dir, near = s < 0 ? 0 : 1, far = 1 - near; float q = c.Px, place = PlaceOf(d), floor = Position.Y + raised + Middle * Px; var at_ = c.Where(now); var him = See(c, c.Head); var tail = See(c, c.Tail, -10);
-        if (t < 0) { b.LookAt = walking ? new Vector3(b.X + Math.Sign(goalX - Position.X) * 160, -120, 74) : him; if (!walking) { b.Face = -s * 26; if (MathF.Abs(Position.X - place) > 42 * Px) Walk(place, 90); else Track(place); } b.Smile = .6f; d.Ready[1] = !walking && MathF.Abs(Velocity.X) < 12 * Px && MathF.Abs(Position.X - place) < 9 * Px; return; }
+        int s = SideOf(d), f = d.Dir, near = s < 0 ? 0 : 1, far = 1 - near; float q = c.Px, place = PlaceOf(d) - (d.Kind is Duo.Hat or Duo.Sticker ? SideOf(d) * 9 * c.Px * Smooth(.1f, .9f, at) * (1 - Smooth(d.Length - 1.3f, d.Length - .4f, at)) /* a small step closer while he reaches over to the rover, and back at the end */ : 0), floor = Position.Y + raised + Middle * Px; var at_ = c.Where(now); var him = See(c, c.Head); var tail = See(c, c.Tail, -10);
+        if (t < 0)
+        {
+            // the rover is still on its way: he stays on his own side of it and does not leap back and forth
+            float room = Company.Reach(c.Shape, s) + 34 * Px, free = at_.X + s * room; if ((Position.X - at_.X) * s > 0 && (free - place) * s > 0 && free > Left && free < Right) { place = free; if (walking && (goalX - place) * s < 0) walking = false; }
+            b.LookAt = walking ? new Vector3(b.X + Math.Sign(goalX - Position.X) * 160, -120, 74) : him; if (!walking) { b.Face = -s * 26; if (MathF.Abs(Position.X - place) > 42 * Px) Walk(place, 90); else Track(place); } b.Smile = .6f; d.Ready[1] = !walking && MathF.Abs(Velocity.X) < 12 * Px && MathF.Abs(Position.X - PlaceOf(d)) < 9 * Px; return;
+        }
         walking = false; Track(place); b.LookAt = him; b.LookShare = .85f;
         switch (d.Kind)
         {
@@ -184,6 +189,7 @@ internal sealed partial class NavBrain
                 if (At(3.7f)) { Say("СТАРТ!", 1); Walk(end, 235); Puffs(70, 8); } if (at is > 3.7f and < 6 && MathF.Abs(end - Position.X) > 6 * Px) { if (!walking) Walk(end, 235); b.Face = null; walking = true; b.LookAt = new Vector3(b.X + f * 220, -110, 70); b.Smile = 1; if (Each(.09f, 3.7f, 6)) Emit(Sprite.Puff, new(b.X - f * 14, -10, 5), new(-f * R(20, 60), 0, R(3, 12)), R(8, 16), .5f, Dust); } if (at > 6) Track(end);
                 if (At(6.1f)) Say("ЧЕРЕПАХА!", 1.4f); if (at is > 5.9f and < 7.5f) { b.Smile = 1; b.Hand[far] = Up(far, .9f); Wave(far); } if (At(7.6f)) Say("Я ПОСПЛЮ", 1.2f); if (at is > 7.4f and < 8.6f) { b.Lid = .6f; b.Turn("head", -12 * In(7.4f, 8.5f)); b.Hand[near] = Fore(near, 3, 29, 57); b.Fist(near, .1f); b.Shape = at is > 7.8f and < 8.3f ? Eyes.Lens : Eyes.Round; }
                 if (at is > 8.6f and < 12.25f) { b.Lid = .04f; b.LookShare = -1; b.Sink = 2.6f + .5f * MathF.Sin(at * 1.7f); b.Turn("head", 13, s * 6); b.Lamp = .4f; b.Face = -s * 14; if (Each(1.05f, 8.9f, 12)) Emit(Sprite.Z, b.TopNow + new Vector3(s * 10, -40, 0), new(s * 7, 0, 15), R(13, 21), 2, Sky, 0, R(-.2f, .2f)); }
+                if (at is > 8.8f and < 12.35f) { float dx = Position.X - at_.X, up = Company.Need(new(at_.X + dx * .62f, floor - Middle * Px), Show(0).Shape, at_, c.Shape, 2 * Px); lifted += (up - lifted) * (1 - MathF.Exp(-dt * 12)); up = Math.Max(lifted, Company.Need(new(Position.X, floor - Middle * Px), Show(0).Shape, at_, c.Shape, 0)); raise = up > 1 ? up : 0; if (raise <= 0) raised = Math.Min(raised, 13 * Px); if (up > 30 * Px) { b.Rooted = true; b.Roll = -f * 5 * MathF.Sin(at * 3); } } else lifted = 0; // it carries the sleeper over itself and he does not notice
                 if (At(12.35f)) { Say("А? ЧТО?", 1); b.Hop(210); } if (at > 12.3f) { b.Big = 1.25f; b.LookAt = at < 12.75f ? new Vector3(b.X - s * 200, -110, 70) : him; b.Face = at < 12.75f ? -s * 30 : s * 26; if (at > 13) { float k = In(13, 14.9f); for (int i = 0; i < 2; i++) { b.Hand[i] = new(G(i) * 21 - 1.7f, -8, 76); b.HandHard[i] = 20; b.Fist(i, .1f); } b.Roll = 4 * MathF.Sin(at * 7) * k; } } if (At(13.25f)) Say("КАК?!", 1.4f); break;
             }
             case Duo.Banter:

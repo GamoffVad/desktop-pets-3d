@@ -87,7 +87,8 @@ internal static class Job
     {
         string list = Path.Combine(home, List); if (!File.Exists(list)) return Array.Empty<string>(); string root = home.TrimEnd('\\') + "\\"; return File.ReadAllLines(list, Encoding.UTF8).Where(x => x.Length > 0).Select(x => x.Replace('/', '\\')).Where(x => { try { return Path.GetFullPath(root + x).StartsWith(root, StringComparison.OrdinalIgnoreCase) && !Path.IsPathRooted(x); } catch (Exception e) when (e is ArgumentException or NotSupportedException) { return false; } }).ToArray();
     }
-    private static void Wipe(string dir) { try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+    /// <summary>Windows may hold a folder for a moment (an antivirus, the search index), so one try is not enough.</summary>
+    private static void Wipe(string dir) { for (int i = 0; i < 12 && Directory.Exists(dir); i++) { if (i > 0) Thread.Sleep(80); try { Directory.Delete(dir, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } } }
     private static void Drop(string dir) { try { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     public static string Mb(long n) => n >= 10L << 30 ? $"{n >> 30} ГБ" : n >= 1L << 30 ? $"{n / (double)(1L << 30):0.0} ГБ" : $"{(n + (1 << 20) - 1) >> 20} МБ";
 
@@ -106,8 +107,14 @@ internal static class Job
         foreach (var l in new[] { p.DesktopLink, p.MenuLink, p.FormerDesktop, p.FormerMenu }) if (Shell.TargetOf(l) is { } t && Shell.Inside(t, home)) File.Delete(l);
         using (var k = Registry.CurrentUser.OpenSubKey(p.Run, true)) if (k?.GetValue(RunName) is string v && Shell.Inside(v.Trim('"'), home)) k.DeleteValue(RunName, false);
         if (left == 0) { using var k = Registry.CurrentUser.OpenSubKey(p.Uninstall); if (k?.GetValue("InstallLocation") is string at && string.Equals(at.TrimEnd('\\'), home, StringComparison.OrdinalIgnoreCase)) Registry.CurrentUser.DeleteSubKeyTree(p.Uninstall, false); }
-        if (settings) Away(Path.Combine(p.Settings, "settings.json")); if (notes) { foreach (var f in Notes(p)) Away(f); Drop(Path.Combine(p.Settings, "notes_copies")); } if (settings || notes) Drop(p.Settings); tell(1, "Готово"); return left;
+        if (settings) { Away(Path.Combine(p.Settings, "settings.json")); foreach (var f in Made(p)) Away(f); foreach (var d in new[] { "sites", "series" }.Select(x => Path.Combine(p.Settings, x)).Where(Directory.Exists)) { foreach (var i in Directory.GetDirectories(d, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length)) Drop(i); Drop(d); } } if (notes) { foreach (var f in Notes(p)) Away(f); Drop(Path.Combine(p.Settings, "notes_copies")); } if (settings || notes) Drop(p.Settings); tell(1, "Готово"); return left;
         void Away(string f) { try { if (File.Exists(f)) File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { left++; } }
+    }
+    /// <summary>What the pets made for themselves: small pictures of favourite sites, copies of added series and their pictures for the menu. Nothing else in these folders is touched.</summary>
+    internal static List<string> Made(Places p)
+    {
+        var all = new List<string>(); string sites = Path.Combine(p.Settings, "sites"), series = Path.Combine(p.Settings, "series"); if (Directory.Exists(sites)) all.AddRange(Directory.GetFiles(sites, "*.png").Where(f => Path.GetFileNameWithoutExtension(f) is { Length: 24 } n && n.All(Uri.IsHexDigit)));
+        if (Directory.Exists(series)) foreach (var f in Directory.GetFiles(series, "*.pets")) { all.Add(f); string id = Path.GetFileNameWithoutExtension(f), at = Path.Combine(series, id); if (Directory.Exists(at)) foreach (var d in Directory.GetDirectories(at, id + ".*")) all.AddRange(Directory.GetFiles(d, "*.png")); } return all;
     }
     /// <summary>The files in which the pets keep notes and their copies: these names and no others. Notes are the person's own words, they go only when asked for by name.</summary>
     public static List<string> Notes(Places p)

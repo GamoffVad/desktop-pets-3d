@@ -25,7 +25,7 @@ internal abstract class Mind
     // ---- the others
     public Company? Crew; /// <summary>The nearest other pet as it was at its last step.</summary>
     public Seen? Mate; /// <summary>The others by their part: robot, Navigator, rover.</summary>
-    public readonly Seen?[] Crowd = new Seen?[3]; public nint Handle; public abstract Seen Show(double now); public abstract void Nudge(Vector2 shift); public abstract void Hit(Knock h); public abstract void Notice(string what, Seen who); /// <summary>Leaves whatever it is doing and is ready for something new.</summary>
+    public readonly Seen?[] Crowd = new Seen?[3]; /* everybody else, the guests too */ public readonly List<Seen> Others = []; /* a number of its own, given by the company */ public int Seat; public nint Handle; public abstract Seen Show(double now); public abstract void Nudge(Vector2 shift); public abstract void Hit(Knock h); public abstract void Notice(string what, Seen who); /// <summary>Leaves whatever it is doing and is ready for something new.</summary>
     public abstract void Calm();
     /// <summary>What the notes ask for. at: where the card is on the screen; ready: called when the moment for the card has come (on the thread of the pet).</summary>
     public abstract void Work(Chore c, Vector2? at, Action? ready); /// <summary>Where the light for a card comes from, on the screen.</summary>
@@ -52,7 +52,7 @@ internal sealed class Pet
     public Pet(Zoo z, Kind k, PetSettings s, string? statsFile)
     {
         zoo = z; kind = k; set = s; stats = statsFile; mind = k.Mind(); win = new(k.Name); mind.Handle = win.Handle; Obey(); mind.SetMood(set.Mood); mind.Window = () => Native.ActiveWindow(win.Handle) is { } r ? (r.L, r.T, r.R, r.B) : null; Hidden = z.Hidden;
-        if (k.Id == "rover") door = new DropDoor(win.Handle, on => Do(m => m.Work(on ? Chore.Offer : Chore.Release, null, null)), (t, f) => { zoo.Notes.Drop(t, f); }); win.On = Message; bool fresh = set.X == -1 && set.Y == -1; /* screens to the left of the main one have negative places */ var a = Native.WorkArea(fresh ? 0 : (int)set.X, fresh ? 0 : (int)set.Y); scale = Native.Scale((a.L + a.R) / 2, (a.T + a.B) / 2); Measure(); mind.Area = (a.L, a.T, a.R, a.B);
+        if (k.Id == "rover" || Pack.Find(k.Id) is not null) door = new DropDoor(win.Handle, on => Do(m => m.Work(on ? Chore.Offer : Chore.Release, null, null)), (t, f) => { if (f is { Length: 1 } && f[0].EndsWith(Pack.Ending, StringComparison.OrdinalIgnoreCase)) zoo.OpenPacks().Take(f[0]); else zoo.Notes.Drop(t, f); }); win.On = Message; bool fresh = set.X == -1 && set.Y == -1; /* screens to the left of the main one have negative places */ var a = Native.WorkArea(fresh ? 0 : (int)set.X, fresh ? 0 : (int)set.Y); scale = Native.Scale((a.L + a.R) / 2, (a.T + a.B) / 2); Measure(); mind.Area = (a.L, a.T, a.R, a.B);
         int n = Kind.All.TakeWhile(q => q != k).Count(); mind.Position = mind.Clamp(fresh ? new Vector2(a.R - mind.Size * (1 + .9f * n), a.B) : new((float)set.X, (float)set.Y));
         zoo.Crew.Join(mind); var ui = Dispatcher.CurrentDispatcher; thread = new Thread(() => { Exception? bad = null; try { Loop(); } catch (Exception e) { bad = e; } zoo.Crew.Leave(mind); ui.BeginInvoke(() => { door?.Dispose(); win.Free(); win.Destroy(); Keep(); Closed?.Invoke(this, bad); }); }) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Рисование: " + k.Id }; thread.SetApartmentState(ApartmentState.STA); thread.Start();
     }
@@ -76,8 +76,8 @@ internal sealed class Pet
         switch (m)
         {
             case 0x0021: return false;                                  // clicks do not take the keyboard: the window has the "no activate" style
-            case 0x0201: hush = zoo.Menu is not null; zoo.Menu?.Close(); LayeredWindow.SetCapture(win.Handle); pressed = Native.Cursor; lock (mind) grab = mind.Position - new Vector2(pressed.X, pressed.Y); down = true; moved = false; return true;
-            case 0x0203: { down = false; bool lid; lock (mind) lid = mind is RoverBrain { OnLid: true }; if (lid) zoo.Notes.OpenBox(); else lock (mind) mind.Main(); return true; }
+            case 0x0201: hush = zoo.Menu is not null || zoo.Fan is not null; zoo.Menu?.Close(); zoo.Fan?.Close(); LayeredWindow.SetCapture(win.Handle); pressed = Native.Cursor; lock (mind) grab = mind.Position - new Vector2(pressed.X, pressed.Y); down = true; moved = false; return true;
+            case 0x0203: { down = false; bool lid; lock (mind) lid = mind is RoverBrain { OnLid: true }; zoo.Fan?.Close(false); if (lid) zoo.Notes.OpenBox(); else lock (mind) mind.Main(); return true; }
             case 0x0200: if (down) { var c = Native.Cursor; lock (mind) { if (!moved && Math.Abs(c.X - pressed.X) + Math.Abs(c.Y - pressed.Y) > 7) { moved = true; mind.Wake(); mind.DragTo = mind.Position; mind.Dragged = true; } } } return true;
             case 0x0202: Drop(true); return true;
             case 0x0215: if (moved) Drop(false); return true;
@@ -87,7 +87,7 @@ internal sealed class Pet
         }
         return false;
     }
-    private void Drop(bool click) { if (!down) return; down = false; LayeredWindow.ReleaseCapture(); lock (mind) { mind.Dragged = false; if (click && !moved && !hush) mind.Poke(); } }
+    private void Drop(bool click) { if (!down) return; down = false; LayeredWindow.ReleaseCapture(); bool tap = click && !moved && !hush; lock (mind) mind.Dragged = false; if (tap && zoo.Clicked(kind.Id, this) && kind.Id != "robot" || !tap) return; lock (mind) mind.Poke(); }
 
     /// <summary>Development: when each picture came to the screen and where.</summary>
     internal List<(double T, int X, int Y)>? Trace;

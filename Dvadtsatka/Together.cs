@@ -25,7 +25,7 @@ internal sealed partial class Brain
 
     public override void Notice(string what, Seen who)
     {
-        if (what == "pass") { if (!Dragged && !Attend && !Asleep && scene is null) { hasTarget = false; FlyTo(new(Position.X, Position.Y - (110 * who.Px + 60 * Px))); clumsy = true; watchFor = 2.5f; } return; }
+        if (what is "pass" or "leap") { if (!Dragged && !Attend) { passFor = 2.4f; if (what == "leap") leapFor = 1.2f; watchFor = 2.5f; } return; }
         if (what.StartsWith("aside:")) { if (!Dragged && !Attend && !Asleep && DieClock < 0) { watchFor = 14; if (Company.Aside(what, Position.X, 84 * Px, Area.L + 80 * Px, Area.R - 80 * Px, out bool stuck) is { } x) { EndScene(); Crew!.Stay(this); FlyTo(new(x, Math.Min(Position.Y, Area.B - 130 * Px))); clumsy = false; } else if (stuck) { Crew!.Stay(this); EndScene(); FlyTo(new(Position.X, Math.Max(Area.T + 90 * Px, who.At.Y + who.Feet - 330 * Px))); } } return; }
         if (what == "left") { if (!Dragged && !Asleep) Sign(Sprite.Ask, 28, new(.5f, 1.2f, 1.7f)); return; } if (what is "begin:dragged" or "begin:Fell" or "begin:Dizzy" or "begin:Bumped" or "begin:Reboot") watchFor = 3; if (what is "begin:Dance" or "begin:Twirl" or "begin:Moon" or "begin:Stars" or "begin:Beacon") watchFor = Math.Max(watchFor, rnd.Next(2) == 0 ? 4 : 0);
         if (scene is not null || Attend || Asleep || Dragged || DieClock >= 0 || hasTarget || noticeCool > 0 || rnd.Next(3) == 0) return;
@@ -44,13 +44,30 @@ internal sealed partial class Brain
         if (scene != Scene.Together && !Dragged && !Attend && Crew?.Of(this) is { Over: false } d && d != duet) { if (Asleep) { Asleep = false; still = 0; } Begin(Scene.Together); duet = d; duoStep = -1; duoFar = d.Dir; duoHold = lampR = lampG = 0; }
         if (scene is null && watchFor > 0 && Mate is { } m && busy <= .3f && !Asleep && !Attend) lookAt = LookTo(ToRobot(m.Where(Crew!.Clock()) + m.Head));
     }
+    private readonly bool[] over = new bool[3]; private float passFor, leapFor; /* leapFor: Navigator wants to leap just below, he needs the room above the rover too */
+    /// <summary>Somebody is under his way, or wants to go past below: he keeps above him. The hill he flies over is wider than the other one, so he starts to climb in time.</summary>
+    private void Over(float dt)
+    {
+        passFor -= dt; leapFor -= dt; Bubble[]? me = null; for (int i = 1; i < 3; i++)
+        {
+            if (Dragged || Crowd[i] is not { } o || Crew!.Plays(this, i) || o.Area != Area) { over[i] = false; continue; } var at_ = o.Where(Crew.Clock()); float dx = Position.X - at_.X, touch = 48 * Px + Math.Max(o.Wide, 34) * o.Px, goal = (hold?.X ?? target.X) - at_.X; bool goes = hold is not null || hasTarget && !clumsy, comes = MathF.Abs(dx) < 1.5f * touch && (o.Leaps || o.Stands && o.V.X * dx > 45 * o.Px * MathF.Abs(dx) || Crew.Now is { T0: not null } g && !g.Has(this) && MathF.Abs(o.V.X) > 25 * o.Px), cross = comes || leapFor > 0 && i == 2 && MathF.Abs(dx) < touch + 230 * Px || passFor > 0 && MathF.Abs(dx) < 1.7f * touch || goes && MathF.Abs(dx) < 1.8f * touch && (goal * dx < 0 || MathF.Abs(goal) < .8f * touch);
+            if (cross) over[i] = true; else if (MathF.Abs(dx) > touch * 1.04f || goes && goal * dx > 0 && MathF.Abs(goal - dx) < 24 * Px && MathF.Abs(dx) > .8f * touch) over[i] = false; if (!over[i]) continue; me ??= Show(0).Shape; float up = Company.Need(new(at_.X + dx * (leapFor > 0 && i == 2 ? 0 : cross ? .58f : .93f), Position.Y), me, at_, o.Shape, (o.Leaps ? 45 : passFor > 0 ? 20 : 5) * Px); if (leapFor > 0 && i == 2 && Crowd[1] is { } v) up = Math.Max(up, Company.Need(new(at_.X, Position.Y), me, Company.Peak(v, o), v.Shape, 24 * Px)); if (up <= 0) continue;
+            Position.Y -= up * (1 - MathF.Exp(-dt * 13)); Velocity.Y = Math.Min(Velocity.Y, 0); if (up > 26 * Px) Velocity.X *= MathF.Exp(-dt * 15);
+        }
+    }
     /// <summary>The way round the other one: he flies over him. A clumsy flight goes straight on.</summary>
     private Vector2 Around(Vector2 want)
     {
         if (clumsy || Mate is not { } m || scene is Scene.Tag or Scene.Together) return want; var d = m.At - Position; float l = d.Length(), near = Size * .23f + m.Px * 62, w = want.Length(); if (l > near * 2.1f || w < 1 || l < 1) return want; float ahead = Vector2.Dot(want / w, d / l); if (ahead < .25f) return want; var side = new Vector2(-d.Y, d.X) / l; if (side.Y > 0 && Position.Y > Area.T + 90 * Px) side = -side; float k = Smooth(near * 2.1f, near * 1.15f, l) * Smooth(.25f, .7f, ahead); return Vector2.Lerp(want, side * w, k);
     }
     /// <summary>A place that is not taken by the other one.</summary>
-    private Vector2 Clear(Vector2 p) { if (Mate is not { } m) return p; float gap = m.Px * Math.Max(34, m.Wide + 4) + 54 * Px; var d = p - m.At; if (MathF.Abs(d.X) > gap || MathF.Abs(d.Y) > m.Px * 62 + 84 * Px) return p; float s = d.X >= 0 ? 1 : -1; if (m.At.X + s * gap > Area.R - 80 * Px || m.At.X + s * gap < Area.L + 80 * Px) s = -s; return new(m.At.X + s * gap, p.Y); }
+    private Vector2 Clear(Vector2 p)
+    {
+        for (int turn = 0; turn < 3; turn++) foreach (var x in Crowd) if (x is { } m)
+        {
+            float gap = m.Px * Math.Max(34, m.Wide + 4) + 54 * Px; var d = p - m.At; if (MathF.Abs(d.X) > gap - .5f || MathF.Abs(d.Y) > m.Px * 62 + 84 * Px) continue; float s = d.X >= 0 ? 1 : -1; if (m.At.X + s * gap > Area.R - 80 * Px || m.At.X + s * gap < Area.L + 80 * Px) s = -s; p = new(m.At.X + s * gap, p.Y);
+        } return p;
+    }
 
     private void Together(float dt)
     {
@@ -127,8 +144,8 @@ internal sealed partial class NavBrain
     public override Seen Show(double now)
     {
         float k = Px; Vector2 To(Vector3 p) => new(p.X * k, (Middle - p.Z) * k); float x = b.X, z = b.Z; Bubble B(float dx, float dz, float r) => new((x + dx) * k, (Middle - z - dz) * k, r * k); bool grounded = standing && !Dragged; float l = Left, r = Right;
-        return new() { Id = "navigator", When = now, At = Position, V = Velocity, Px = k, Wide = 28, Shape = [B(-7, 77, 21), B(4, 77, 21), B(-10, 36, 19), B(7, 36, 19), B(-1.7f, 14, 14)], Head = To(b.EyeNow), Top = To(b.TopNow), HandL = To(b.HandNow[1]), HandR = To(b.HandNow[0]), Core = To(b.Heart), Feet = Middle * k, State = State, Asleep = Asleep, Dragged = Dragged, Attend = Attend, Stands = standing, Wander = Wander, Mood = Mood, Area = Area, Floor = (l, r), Lean = b.Lean, Ball = Pose.Ball is { } q ? Position + To(new(q.M41, q.M42, q.M43)) : null,
-            Free = scene is null && standing && !Dragged && !Attend && !Asleep && !walking && shakeAt < 0 && hopFor < .7f && !petted, Give = Dragged ? new(.02f, .02f) : Attend ? new(.006f, 0) : new(.62f, grounded ? 0 : .62f), Wall = new(Position.X <= l + 1 ? -1 : Position.X >= r - 1 ? 1 : 0, 0) };
+        return new() { Id = "navigator", When = now, At = Position, V = Velocity, Px = k, Wide = 28, Shape = [B(-7, 77, 21), B(4, 77, 21), B(-10, 36, 19), B(7, 36, 19), B(-1.7f, 14, 14)], Head = To(b.EyeNow), Top = To(b.TopNow), HandL = To(b.HandNow[1]), HandR = To(b.HandNow[0]), Core = To(b.Heart), Feet = Middle * k, State = State, Asleep = Asleep, Dragged = Dragged, Attend = Attend, Stands = standing, Leaps = leapAt >= 0, Wander = Wander, Mood = Mood, Area = Area, Floor = (l, r), Lean = b.Lean, Ball = Pose.Ball is { } q ? Position + To(new(q.M41, q.M42, q.M43)) : null,
+            Free = scene is null && standing && leapAt < 0 && !Dragged && !Attend && !Asleep && !walking && shakeAt < 0 && hopFor < .7f && !petted, Give = Dragged ? new(.02f, .02f) : Attend ? new(.006f, 0) : new(.62f, grounded ? 0 : .62f), Wall = new(Position.X <= l + 1 ? -1 : Position.X >= r - 1 ? 1 : 0, 0) };
     }
     public override void Nudge(Vector2 s) { Position.X += s.X; if (!standing || Dragged) Position.Y += s.Y; else if (!onWindow) Position.X = Math.Clamp(Position.X, Left, Right); }
     public override void Calm() { if (Asleep) Asleep = false; still = 0; Mood = UserMood; moodLeft = 0; EndScene(); walking = false; fidget = null; shakeAt = -1; hopFor = nose = 0; petted = false; strokes = 0; }
@@ -142,7 +159,7 @@ internal sealed partial class NavBrain
 
     public override void Notice(string what, Seen who)
     {
-        if (what == "pass") { if (Dragged || Asleep || !standing || scene == NavScene.Together) return; Crew!.Through(this, who.Id); if (scene is null) { Say("ПРОШУ!", 1.6f); watchFor = 2.5f; } return; }
+        if (what == "pass") { if (who.Id == "rover" && (scene != NavScene.Together || duet is { T0: null }) && standing && leapAt < 0) { int to = who.At.X >= Position.X ? 1 : -1; watchFor = 2.5f; if (!Leap(to) && !Attend && !Asleep && !Dragged && scene is null or NavScene.Together && MathF.Abs(who.At.X - Position.X) < 47 * who.Px + 120 * Px) Walk(Position.X - to * 170 * Px, 130); } return; } // no room to land behind it: he goes back, and it follows
         if (what.StartsWith("aside:")) { if (!Dragged && !Attend && !Asleep && standing) { watchFor = 14; if (Company.Aside(what, Position.X, Side * Px, Left, Right, out bool stuck) is { } x) { EndScene(); Crew!.Stay(this); Walk(x, Math.Clamp(MathF.Abs(x - Position.X) / Px / 2.6f, 150, 280)); clumsy = false; } else if (stuck) Crew!.Stay(this); } return; }
         if (what == "left") { if (!Dragged && !Asleep && standing) { Say("ТЫ КУДА?", 1.6f); Sign(Sprite.Ask, Sky); } return; } if (what is "begin:dragged" or "begin:Dizzy" or "begin:Bumped" or "begin:Shiver") watchFor = 3; if (what is "begin:Dance" or "begin:Flip" or "begin:Barrel" or "begin:Juggle" or "begin:Balloon" or "begin:Umbrella" or "begin:Butterfly") watchFor = Math.Max(watchFor, rnd.Next(2) == 0 ? 5 : 0);
         if (scene is not null || Attend || Asleep || Dragged || !standing || walking || noticeCool > 0 || petted || rnd.Next(3) == 0) return;
@@ -156,11 +173,44 @@ internal sealed partial class NavBrain
     {
         watchFor -= dt; noticeCool -= dt; hitCool -= dt; waitCool -= dt; apart = scene == NavScene.Together ? 2 : apart - dt; if (scene != NavScene.Together && !Dragged && !Attend && standing && Crew?.Of(this) is { Over: false } d && d != duet) { if (Asleep) { Asleep = false; still = 0; } petted = false; Begin(NavScene.Together); if (scene == NavScene.Together) { duet = d; duoWas = -1; Walk(PlaceOf(d), Math.Clamp(MathF.Abs(PlaceOf(d) - Position.X) / Px / 6, 110, 280)); } }
     }
-    /// <summary>The other one hovers in the way: he stops, asks, and only if nothing changes he pushes on. A clumsy walk does not look.</summary>
+    /// <summary>The robot hovers in the way: he stops and asks, and the robot goes up. Over the rover he leaps. Nobody goes through anybody; when nothing helps he gives up his way. A clumsy walk does not look.</summary>
     private bool Blocked(int dir, float dt)
     {
-        if (clumsy || scene is not null || Mate is not { } m || Crew!.LetPast(this, m.Id)) { waitMate = 0; return false; } float dx = (m.At.X - Position.X) * dir, touch = m.Wide * m.Px + 30 * Px; if (dx < 0 || dx > touch + 34 * Px || m.At.Y + 20 * m.Px < Position.Y - 62 * Px - 40 * m.Px || (goalX - Position.X) * dir < dx - touch) { waitMate = 0; return false; }
-        if (waitMate == 0 && waitCool < 0) { waitCool = 8; Say("МОЖНО?", 1.8f); Crew.Tell(this, "pass"); watchFor = 2.4f; } waitMate += dt; if (waitMate < 3) return true; if (m.Id == "rover") Crew.Through(this, m.Id); else clumsy = true; return false;
+        bool plays = scene == NavScene.Together && duet is { T0: not null }; if (leapAt >= 0 || clumsy && scene is null || scene is not (null or NavScene.Together) || plays && duet!.Kind is not (Duo.Chase or Duo.Ride or Duo.Race)) { waitMate = 0; return false; }
+        for (int i = 0; i < 3; i += 2)
+        {
+            if (Crowd[i] is not { } m || m.Area != Area || plays && i == 0 && Crew!.Plays(this, 0)) continue; float dx = (m.At.X - Position.X) * dir, touch = Company.Reach(m.Shape, -dir) + 30 * Px, way = (goalX - Position.X) * dir; if (Crew!.Partner(this, i)) touch -= 15 * Px; if (dx < 0 || dx > touch + (i == 2 ? 62 : 34) * Px || way < dx - touch || i == 0 && Company.Need(new(Position.X + dir * 12 * Px, m.At.Y), m.Shape, Position, Show(0).Shape, 0) <= 14 * Px) continue; /* a robot high enough is not in the way */
+            if (i == 2 && way > dx * .6f && Leap(dir)) { waitMate = 0; return false; } if (waitMate == 0 && waitCool < 0) { waitCool = 8; Say("МОЖНО?", 1.8f); watchFor = 2.4f; } if ((askIn -= dt) < 0) { askIn = .5f; Crew!.Ask(this, i, "pass"); }
+            if ((waitMate += dt) > 5 && scene is null) { waitMate = 0; walking = false; } return true;
+        }
+        waitMate = 0; return false;
+    }
+    internal float LeapAt => leapAt; internal string Why => FormattableString.Invariant($"walking {walking} goal {goalX:0} ground {(Crowd[2] is { } r ? r.At.Y + r.Feet - Position.Y - Middle * Px : -1):0.0} reach {(Crowd[2] is { } q ? Company.Reach(q.Shape, 1) : -1):0}/{(Crowd[2] is { } p ? Company.Reach(p.Shape, -1) : -1):0} stands {standing}/{Crowd[2]?.Stands} raised {raised:0.0} drag {Dragged} attend {Attend} sides {Left:0}..{Right:0} robot {Crowd[0]?.At.X:0},{Crowd[0]?.At.Y:0} wait {waitMate:0.0}"); private float askIn, leapAsk, leapAt = -1, leapFrom, leapTo, leapOver; private const float Crouch = .17f, LeapLong = .92f;
+    /// <summary>Over the rover to its other side. False: he cannot now, or there is no room to land.</summary>
+    private bool Leap(int dir)
+    {
+        if (leapAt >= 0) return true; if (Crowd[2] is not { Dragged: false, Stands: true } r || !standing || Dragged || Attend || Asleep || raised > 1 || MathF.Abs(r.At.Y + r.Feet - Position.Y - Middle * Px) > 8) return false;
+        float touch = Company.Reach(r.Shape, -dir) + 30 * Px, dx = (r.At.X - Position.X) * dir, to = r.At.X + dir * (Company.Reach(r.Shape, dir) + 42 * Px); { float edge = Math.Clamp(to, Left, Right); if (MathF.Abs(edge - to) < 9 * Px) to = edge; } /* close to the edge of the screen he lands a little nearer to the rover */ if (dx < 0 || dx > touch + 80 * Px || to < Left || to > Right || r.At.Y + r.Feet - 88 * r.Px - 117 * Px < Area.T) return false; if (Crowd[0] is { } a && a.Area == Area) { float lo = Math.Min(Position.X, to) - 85 * Px, hi = Math.Max(Position.X, to) + 85 * Px; if (a.At.X > lo && a.At.X < hi && Company.Need(new(r.At.X, a.At.Y), a.Shape, Company.Peak(Show(0), r), Show(0).Shape, 0) > 0) { if ((leapAsk -= 1 / 60f) < 0) { leapAsk = .4f; Crew!.Ask(this, 0, "leap"); } return false; } } // the robot hovers just there: he goes up first
+        if (scene is not (null or NavScene.Together)) EndScene();
+        leapAt = 0; leapOver = r.At.X; leapFrom = Position.X - leapOver; leapTo = to - leapOver; Say(rnd.Next(3) switch { 0 => "ОП-ЛЯ!", 1 => "ПОБЕРЕГИСЬ!", _ => "ХОП!" }, 1.2f); return true;
+    }
+    /// <summary>The leap itself: where he is above the ground, whatever the rover does below him.</summary>
+    private void Leaping(float dt)
+    {
+        leapAt += dt; float u = Math.Clamp((leapAt - Crouch) / LeapLong, 0, 1), x = Position.X; if (Crowd[2] is { Dragged: false, Stands: true } r)
+        {
+            leapOver = r.Where(Crew!.Clock()).X; x = leapOver + leapFrom + (leapTo - leapFrom) * u; if (u <= 0) x = Position.X; float up = u is <= 0 or >= 1 ? 0 : 90 * r.Px * (1 - MathF.Pow(MathF.Abs(2 * u - 1), 2.3f)); if (u <= 0) leapFrom = Position.X - leapOver;
+            if (u is > 0 and < 1) up = Math.Max(up, Company.Need(new(x, Ground), Show(0).Shape, r.At, r.Shape, 3 * Px)); raised = up;
+        } else { raised = 0; Position.Y = Ground; leapAt = -1; return; }
+        raise = 0; Velocity.X = Math.Clamp((x - Position.X) / Math.Max(dt, .001f), -900 * Px, 900 * Px); Velocity.Y = 0; Position.X = x; Sides(); Position.Y = Ground - raised; if (u < 1) return;
+        leapAt = -1; raised = 0; Position.Y = Ground; Velocity.X *= .3f; b.Bump(-3); b.Whip(R(-60, 60), 110); Puffs(46, 6); goFor = 0;
+    }
+    /// <summary>How he looks while he leaps: he bends his knees, throws up his arms and stretches before he lands.</summary>
+    private void LeapPose()
+    {
+        float u = (leapAt - Crouch) / LeapLong; int d = MathF.Sign(leapTo - leapFrom); b.Face = d * 50; b.Big = 1.2f; b.Smile = u > .2f ? 1 : 0; b.LookAt = new Vector3(b.X + d * 170, -120, u < .5f ? 70 : 20);
+        if (u <= 0) { b.Sink = 6; b.Pitch = 9; for (int s = 0; s < 2; s++) { b.Swing(s, -34); b.Fist(s, 1); } return; }
+        b.Rooted = true; b.Pitch = 14 * (u - .35f); b.Roll = -d * 7 * MathF.Cos(u * MathF.PI); for (int s = 0; s < 2; s++) { b.Swing(s, 96 - 40 * u, 26); b.Fist(s, .1f); } b.Dangle = Math.Max(b.Dangle, .8f * MathF.Sin(MathF.PI * Math.Clamp(u, 0, 1)));
     }
 
     private void Together(float dt)

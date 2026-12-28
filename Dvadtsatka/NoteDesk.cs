@@ -7,7 +7,7 @@ using System.Windows.Threading;
 namespace Dvadtsatka;
 
 /// <summary>What the notes ask of the pets.</summary>
-internal enum Chore { Take, Bring, Soon, Wave, Point, Hold, Cheer, Choose, Found, Open, /* something is dragged over the box; it is over */ Offer, Release }
+internal enum Chore { Take, Bring, Soon, Wave, Point, Hold, Cheer, Choose, Found, Open, /* something is dragged over the box; it is over */ Offer, Release, /* the fan of favourites is open */ Fan }
 internal interface IPetHands
 {
     /// <summary>Nobody is on the screen.</summary>

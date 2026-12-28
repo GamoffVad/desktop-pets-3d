@@ -21,7 +21,7 @@ internal sealed partial class RoverBrain
     /// <summary>News about the others. The answer is short and polite.</summary>
     public override void Notice(string what, Seen who)
     {
-        if (what == "pass") { if (Dragged || Asleep || !standing || scene == RoverScene.Together) return; Crew!.Through(this, who.Id); if (scene is null) { Say("ПРОХОДИТЕ", 1.8f); watchFor = 2.5f; } return; }
+        if (what == "pass") return; // over the rover one leaps or flies
         if (what.StartsWith("aside:")) { if (!Dragged && !Attend && !Asleep && standing) { watchFor = 14; bool stuck = false; if ((Company.Aside(what, Position.X, (Side + 18) * Px, Left, Right, out _) ?? Company.Aside(what, Position.X, Side * Px, Left, Right, out stuck)) is { } x) { EndScene(); Crew!.Stay(this); Walk(x, Math.Clamp(MathF.Abs(x - Position.X) / Px / 3, 110, 190)); } else if (stuck) Crew!.Stay(this); } return; }
         if (what == "left") { if (!Dragged && !Asleep && standing) Say("НУ ЛАДНО", 1.6f); return; }
         if (what is "begin:dragged" or "begin:Fell" or "begin:Dizzy" or "begin:Bumped" or "begin:Dance" or "begin:Flip" or "begin:Barrel" or "begin:Ball" or "begin:Juggle" or "begin:Balloon") watchFor = Math.Max(watchFor, what is "begin:Dance" or "begin:Juggle" ? 9 : 4);
@@ -37,12 +37,18 @@ internal sealed partial class RoverBrain
     {
         watchFor -= dt; noticeCool -= dt; hitCool -= dt; waitCool -= dt; if (scene == RoverScene.Together || Dragged || Attend || !standing || Crew?.Of(this) is not { Over: false } d || d == duet) return; if (Asleep) { Asleep = false; still = 0; } petted = false; lidFor = noseFor = aboveFor = 0; Begin(RoverScene.Together); if (scene == RoverScene.Together) { duet = d; duoWas = -1; if (MathF.Abs(d.Meet - Position.X) > 14 * Px) Walk(d.Meet, Math.Clamp(MathF.Abs(d.Meet - Position.X) / Px / 6, 90, 190)); }
     }
-    /// <summary>Somebody stands in the way: it asks, and goes past behind him when he lets it.</summary>
+    /// <summary>Somebody stands in the way: it asks and waits. The robot goes up, Navigator leaps over to the other side; when nobody can, it stays where it is.</summary>
     private bool Blocked(int dir, float dt)
     {
-        if (scene is not null || Mate is not { } m || Crew!.LetPast(this, m.Id)) { waitMate = 0; return false; } float dx = (m.At.X - Position.X) * dir, touch = m.Wide * m.Px + 46 * Px; if (dx < 0 || dx > touch + 30 * Px || m.At.Y + 20 * m.Px < Position.Y - 62 * Px - 40 * m.Px || (goalX - Position.X) * dir < dx - touch) { waitMate = 0; return false; }
-        if (waitMate == 0 && waitCool < 0) { waitCool = 8; Say("ПОЗВОЛЬТЕ", 1.8f); b.Blink(); Crew.Tell(this, "pass"); watchFor = 2.4f; } waitMate += dt; if (waitMate < 3) return true; Crew.Through(this, m.Id); return false;
+        if (scene is not null && (scene != RoverScene.Together || duet is not { T0: null })) { waitMate = 0; return false; }
+        for (int i = 0; i < 2; i++)
+        {
+            if (Crowd[i] is not { } m || m.Area != Area) continue; float dx = (m.At.X - Position.X) * dir, touch = Company.Reach(m.Shape, -dir) + Company.Reach(Show(0).Shape, dir), way = (goalX - Position.X) * dir; if (Crew!.Partner(this, i)) touch -= 15 * Px; if (m.Leaps && MathF.Abs(dx) < touch * 1.6f) return true; if (dx < 0 || dx > touch + 44 * Px || way < dx - touch || m.At.Y + 20 * m.Px < Position.Y - 62 * Px - 40 * m.Px) continue;
+            if (waitMate == 0 && waitCool < 0) { waitCool = 8; Say("ПОЗВОЛЬТЕ", 1.8f); b.Blink(); watchFor = 2.4f; } if ((askIn -= dt) < 0) { askIn = .5f; Crew!.Ask(this, i, "pass"); } if ((waitMate += dt) > 6 && scene is null) { waitMate = 0; walking = false; } return true;
+        }
+        waitMate = 0; return false;
     }
+    private float askIn;
 
     /// <summary>The middle of the side of the box that is turned to the user, near the tail. seen: 1 straight on, 0 edge-on.</summary>
     private Vector3 Side_(out float seen) { var a = In(new Vector3(27.5f, 29, 40)); var c = In(new Vector3(-27.5f, 29, 40)); seen = Math.Clamp(MathF.Abs(a.Y - c.Y) / 55, 0, 1); var p = a.Y < c.Y ? a : c; return p with { Y = p.Y - 6 }; }

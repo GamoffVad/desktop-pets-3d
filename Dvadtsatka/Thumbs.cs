@@ -13,7 +13,7 @@ internal static class Thumbs
     public static int Make(string dir, string? only) { if (only is null or "robot") Robot(Path.Combine(dir, "robot")); if (only is null or "navigator") Navigator(Path.Combine(dir, "navigator")); if (only is null or "rover") Rover(Path.Combine(dir, "rover")); if (only is null or "duo") Both(Path.Combine(dir, "duo")); if (only == "ride") Ride(dir); return 0; }
 
     /// <summary>Takes pictures of one pet. draw paints the present moment of it into memory.</summary>
-    private sealed class Camera
+    internal sealed class Camera
     {
         private readonly string dir; private readonly float span, focus, aspect; private readonly Action<int, int> resize; private readonly Action<nint, int> draw; private int W, H; private byte[] px = []; private readonly List<float[]> stills = [];
         public Camera(string dir, float span, float focus, float aspect, Action<int, int> resize, Action<nint, int> draw) { Directory.CreateDirectory(dir); this.dir = dir; this.span = span; this.focus = focus; this.aspect = aspect; this.resize = resize; this.draw = draw; }
