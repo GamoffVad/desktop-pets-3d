@@ -7,7 +7,7 @@ namespace Dvadtsatka;
 /// </summary>
 internal sealed class Story
 {
-    internal const float Long = 99, Fight = 34, TreeX = -102, TreeY = 12, NavX = 178, HomeX = 98, Ground = 7; private const float High = 112;
+    internal const float Long = 99, Fight = 34, TreeX = -102, TreeY = 12, NavX = 178, HomeX = 98, Ground = 4; private const float High = 112;
     /// <summary>When a ball leaves a hand, how long it flies, from whom to whom (0 robot, 1 Navigator, 2 rover), does it hit.</summary>
     internal static readonly (float At, float Long, int From, int To, bool Hit)[] Throws = [(15.6f, .80f, 1, 0, true), (18, .80f, 0, 1, true), (20.4f, .85f, 1, 0, false), (22.6f, .62f, 0, 2, true), (24.4f, .62f, 1, 2, true), (27, .85f, 2, 0, true), (27.05f, .95f, 2, 1, true)];
     /// <summary>The balls: they leap out of the box one after another; even ones go to Navigator who hangs the lower half, odd ones to the robot.</summary>
@@ -37,7 +37,7 @@ internal sealed class Story
         float tw = MathF.Sin(t * 1.9f), star = t < Burning ? 0 : 1 + .8f * MathF.Exp(-(t - Burning) * 1.8f); return new(.26f * veil + .16f * lit, sky * .55f, from, (new Vector3(1.50f + .12f * tw, 1.0f, .60f - .10f * tw) * lit + new Vector3(.5f, .3f, .09f) * star * lit) * .62f, new Vector3((TreeX * s - x) * k, 10 * k, (Ground + 52) * k - z * k));
     }
     /// <summary>The way of the robot: when, how far to his side, and how high his hands are (NaN: he is at home).</summary>
-    private static readonly (float T, float X, float H)[] Way = [(30.9f, HomeX, float.NaN), (32.6f, -17, 92), (33.2f, -17, 74), (35.7f, -17, 178), (37.1f, TreeX, 178), (38, TreeX, High + Ground - 4), (38.45f, TreeX, High + Ground - 4), (39.3f, TreeX, 168), (42, TreeX + 12, 138), (43.4f, TreeX - 14, 132), (44.8f, TreeX + 14, 126), (46.4f, TreeX, 132), (47.5f, -30, 118), (54.9f, -30, 118), (55.9f, -58, 128), (56.5f, -58, 128), (57.4f, -34, 116), (60, -40, 100), (67.4f, -40, 100), (69, HomeX, float.NaN)];
+    private static readonly (float T, float X, float H)[] Way = [(30.9f, HomeX, float.NaN), (32.6f, -17, 92), (33.2f, -17, 74), (35.7f, -17, 174), (37.1f, TreeX, 174), (38, TreeX, High + Ground - 6.5f), (38.45f, TreeX, High + Ground - 6.5f), (39.3f, TreeX, 163), (42, TreeX + 12, 133), (43.4f, TreeX - 14, 127), (44.8f, TreeX + 14, 121), (46.4f, TreeX, 132), (47.5f, -30, 118), (54.9f, -30, 118), (55.9f, -58, 128), (56.5f, -58, 128), (57.4f, -34, 116), (60, -40, 100), (67.4f, -40, 100), (69, HomeX, float.NaN)];
     /// <summary>The middle of the robot's picture.</summary>
     internal static Vector2 Fly(Duet d, Seen c, float t, float u, float top)
     {
@@ -56,8 +56,8 @@ internal sealed class Story
     {
         bool full = d.Kind == Duo.Feast; float end = full ? Long : Fight; int s = d.Side; float q = c.Px, u = r.Px; a.Clear(); a.Time = t; a.Q = q; a.Scale = scale; a.X = d.Meet - corner.X; a.Y = c.At.Y + c.Feet - corner.Y; a.FallFrom = 0; a.FallTo = end - 3; a.Middle = s * (HomeX - NavX) / 2; a.Half = (NavX + HomeX) / 2 + 82; bool Now(float x) => was < x && t >= x; void Sound(string n, float x = 0, float loud = 1) => Noise?.Invoke(n, x, loud);
         Vector2 L(Seen o, Vector2 p) => o.Where(now) + p - corner; Vector3 W(Vector2 p, float y = -34) => a.From(p, y); float Pan(Vector2 p) => Math.Clamp((p.X - a.X) / (w * .5f), -1, 1); Vector2 Hand(Seen o, int side) => L(o, side < 0 ? o.HandL : o.HandR); int near(Seen o) => o == r ? -s : s; // the hand that is turned to the middle
-        a.Fall = (full ? 1.6f * Smooth(0, 5, t) - .6f * Smooth(14, 17, t) - .55f * Smooth(66, 69, t) + .45f * Smooth(89, 92, t) : 1.5f * Smooth(0, 4, t)); a.Drift = 8.5f * Smooth(3.5f, 15, t) + (full ? 2 * Smooth(28, 60, t) : 0); a.Fade = 1 - Smooth(end - 1.6f, end - .1f, t); a.Drift *= 1 - .5f * Smooth(end - 3, end, t); a.Veil = full ? .85f * Smooth(66.6f, 69.2f, t) * (1 - Smooth(90.5f, 93.5f, t)) : 0;
-        float V(Seen o) => (o.At.X - d.Meet) / q; a.Feet.Add(new(V(c), -4, 40, .9f, 62)); a.Feet.Add(new(V(v), -4, 21 * v.Px / q, .9f, 96 * v.Px / q)); { float up = (c.At.Y + c.Feet - r.At.Y) / q; a.Feet.Add(new(V(r), -4, 30 * u / q, 0, up + 46 * u / q, MathF.Max(0, up - 46 * u / q), .55f)); } if (Now(.1f)) Sound("wind", 0, .5f); if (Now(4)) Sound("bells", 0, .35f);
+        a.Fall = (full ? 1.6f * Smooth(0, 5, t) - .6f * Smooth(14, 17, t) - .55f * Smooth(66, 69, t) + .45f * Smooth(89, 92, t) : 1.5f * Smooth(0, 4, t)); a.Drift = 1.6f * Smooth(2.5f, 9, t) + 4.6f * Smooth(6, 19, t) + (full ? 1.3f * Smooth(28, 60, t) : 0); a.Fade = 1 - Smooth(end - 1.6f, end - .1f, t); a.Drift *= 1 - .5f * Smooth(end - 3, end, t); a.Veil = full ? .85f * Smooth(66.6f, 69.2f, t) * (1 - Smooth(90.5f, 93.5f, t)) : 0;
+        float V(Seen o) => (o.At.X - d.Meet) / q; a.Feet.Add(new(V(c), 0, 40, 0, 62)); a.Feet.Add(new(V(v), -3, 21 * v.Px / q, 0, 96 * v.Px / q)); a.Tread(c, c.At.X - corner.X); a.Tread(v, v.At.X - corner.X); { float up = (c.At.Y + c.Feet - r.At.Y) / q; a.Feet.Add(new(V(r), -4, 30 * u / q, 0, up + 46 * u / q, MathF.Max(0, up - 46 * u / q), .55f)); } if (Now(.1f)) Sound("wind", 0, .5f); if (Now(4)) Sound("bells", 0, .35f);
 
         // ---- snow on the heads: it grows, and is shaken off
         float Cap(Seen o) => o == r ? t < 11.9f ? Smooth(4.5f, 11, t) : t < 13 ? 0 : t < 16.4f ? .5f * Smooth(12.6f, 16, t) : full ? .7f * Smooth(40, 56, t) * (t < 90.6f ? 1 : 0) : 0 : o == v ? t < 10.6f ? Smooth(4.5f, 10.4f, t) : t < 18.8f ? .55f * Smooth(12, 18, t) : full && t > 30 ? .7f * Smooth(40, 56, t) : 0 : t < 26.9f ? Smooth(4.5f, 14, t) : 0;

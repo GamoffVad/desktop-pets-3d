@@ -43,6 +43,8 @@ internal static class Native
     }
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint w, out uint p);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(POINT p); [DllImport("user32.dll")] private static extern nint GetTopWindow(nint w); [DllImport("user32.dll")] private static extern nint GetWindow(nint w, uint c); [DllImport("user32.dll", EntryPoint = "GetWindowTextLengthW")] private static extern int TextLength(nint w); [DllImport("user32.dll")] private static extern nint GetAncestor(nint w, uint f);
+    internal static nint Above(nint w) => GetWindow(w, 3); internal static bool Seen(nint w) => IsWindowVisible(w); internal static bool IsTop(nint w) => (GetWindowLongPtr(w, -20) & 8) != 0; /// <summary>The next window below that is on the screen.</summary>
+    internal static nint Under(nint w) { int i = 0; do w = GetWindow(w, 2); while (w != 0 && !IsWindowVisible(w) && ++i < 4000); return w; }
     internal static nint Foreground => GetForegroundWindow(); internal static bool ForegroundIsMine { get { nint f = GetForegroundWindow(); if (f == 0) return false; GetWindowThreadProcessId(f, out uint p); return p == Environment.ProcessId; } } internal static nint WindowAtCursor => GetAncestor(WindowFromPoint(Cursor), 2);
     /// <summary>The person looks at the bare desktop: it has the focus and no window of a program lies above it.</summary>
     internal static bool DesktopInFront

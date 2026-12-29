@@ -8,7 +8,7 @@ internal sealed partial class Brain
     private Vector2 snowAt; private int snowSide = 1;
     private void Snowy(string what, Seen who)
     {
-        snowAt = who.At; bool busy = Attend || Asleep || Dragged || DieClock >= 0; if (what == "look") { watchFor = 0; if (!busy && scene is null && rnd.Next(2) == 0) Sign(Sprite.Bang, 28, new(1.6f, 1.3f, .5f)); return; }
+        snowAt = who.At; bool busy = Attend || Asleep || Dragged || DieClock >= 0; if (what == "man") { watchFor = 0; if (busy || scene == Scene.Together) return; EndScene(); Begin(Scene.Clap); Feel(Mood.Happy, 6); Hearts(2); return; } if (what == "look") { watchFor = 0; if (!busy && scene is null && rnd.Next(2) == 0) Sign(Sprite.Bang, 28, new(1.6f, 1.3f, .5f)); return; }
         if (what == "dodge") { if (busy || scene == Scene.Together) return; EndScene(); int to = who.V.X == 0 ? (rnd.Next(2) * 2 - 1) : MathF.Sign(who.V.X); if (Position.X + to * 260 * Px > Area.R || Position.X + to * 260 * Px < Area.L) to = -to; Velocity = new Vector2(to * 330, -470) * K; whip = new(-to * 60, 30); Feel(Mood.Happy, 3); Sign(Sprite.Star, 26, new(1.7f, 1.15f, .35f)); return; }
         if (what.StartsWith("hit"))
         {
@@ -35,7 +35,7 @@ internal sealed partial class NavBrain
     private Vector2 snowAt; private int snowSide = 1;
     private void Snowy(string what, Seen who)
     {
-        snowAt = who.At; bool busy = Attend || Asleep || Dragged || !standing; if (what == "look") return;
+        snowAt = who.At; bool busy = Attend || Asleep || Dragged || !standing; if (what == "man") { if (busy || scene == NavScene.Together) return; EndScene(); Begin(NavScene.Cheer); Say("СНЕГОВИК!", 2); return; } if (what == "look") return;
         if (what == "dodge") { if (busy || scene == NavScene.Together) return; EndScene(); int to = who.V.X == 0 ? (rnd.Next(2) * 2 - 1) : MathF.Sign(who.V.X); if (Position.X + to * 90 * Px > Right || Position.X + to * 90 * Px < Left) to = -to; Walk(Position.X + to * 105 * Px, 330); clumsy = false; b.Whip(-to * 120, 40); Say("МИМО!", 1.4f); return; }
         if (what.StartsWith("hit"))
         {
@@ -63,7 +63,7 @@ internal sealed partial class RoverBrain
     private Vector2 snowAt; private int snowSide = 1;
     private void Snowy(string what, Seen who)
     {
-        snowAt = who.At; bool busy = Attend || Asleep || Dragged || !standing || serving; if (what == "look") return;
+        snowAt = who.At; bool busy = Attend || Asleep || Dragged || !standing || serving; if (what == "man") { if (busy || scene is not null) return; Say((flavour++ % 3) switch { 0 => "СНЕГОВИК", 1 => "КОЛЛЕГА?", _ => "ПРИВЕТ" }, 2.2f); return; } if (what == "look") return;
         if (what == "dodge") { if (busy || scene is not null) return; int to = who.V.X == 0 ? (rnd.Next(2) * 2 - 1) : MathF.Sign(who.V.X); if (Position.X + to * 90 * Px > Right || Position.X + to * 90 * Px < Left) to = -to; Walk(Position.X + to * 110 * Px, 300); Say("МИМО", 1.4f); return; }
         if (what.StartsWith("hit"))
         {

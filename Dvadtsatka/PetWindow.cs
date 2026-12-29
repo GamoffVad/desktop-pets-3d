@@ -68,7 +68,9 @@ internal sealed class Pet
     /// <summary>A new size. Beside an open menu the pet keeps its distance from the edge of the menu.</summary>
     public void Grow((double L, double R, bool PetOnLeft)? menu) { lock (mind) { Measure(); if (menu is { } m) mind.Position.X = (float)(m.PetOnLeft ? m.L - 6 * scale - mind.Half.X : m.R + 6 * scale + mind.Half.X); mind.Position = mind.Clamp(mind.Position); } }
     private void Measure() { mind.Size = (float)Math.Round(set.Size * kind.Air * scale); resize = true; }
-    private void Top(bool on) => Native.SetWindowPos(win.Handle, on ? -1 : -2, 0, 0, 0, 0, 0x4013);
+    private void Top(bool on) { if (!on) { Native.SetWindowPos(win.Handle, -2, 0, 0, 0, 0, 0x4013); return; } if (Free()) return; nint sheet = zoo.Crew.Sheets.Front; if (sheet != 0) Native.SetWindowPos(sheet, -1, 0, 0, 0, 0, 0x4013); Native.SetWindowPos(win.Handle, sheet != 0 ? sheet : -1, 0, 0, 0, 0, 0x4013); }
+    /// <summary>Only the other pets and the snow lie above this one: then it stays where it is, otherwise the pets would change places among themselves twice a second.</summary>
+    private bool Free() { if (!Native.IsTop(win.Handle)) return false; var own = zoo.Crew.Windows(); var s = zoo.Crew.Sheets; int i = 0; for (nint x = Native.Above(win.Handle); x != 0 && i < 4000; x = Native.Above(x), i++) if (Native.Seen(x) && x != s.Front && x != s.Back && x != s.Grip && !own.Contains(x)) return false; return true; }
     private void Keep() { set.X = mind.Position.X; set.Y = mind.Position.Y; }
 
     private bool Message(uint m, nint a, nint b)
@@ -110,7 +112,7 @@ internal sealed class Pet
                 look = now; bool full = Native.FullScreen(win.Handle); full |= Hidden; if (full != away) { away = full; win.Show(!away); last = now; } if (zoo.Set.Top && !away && !listening && zoo.Crew.Front is null) Top(true); first = false;
                 var a = Native.WorkArea((int)mind.Position.X, (int)mind.Position.Y); double sc = LayeredWindow.GetDpiForWindow(win.Handle) / 96.0; lock (mind) { mind.Area = (a.L, a.T, a.R, a.B); if (sc > 0 && sc != scale) { scale = sc; Measure(); } }
             }
-            bool lead = zoo.Crew.Front == mind; if (lead && !first && !away && !listening) { if (zoo.Set.Top) Top(true); if (zoo.Crew.Of(mind) is { } d) foreach (var m in d.Cast) if (m != mind && m.Handle != 0) Native.SetWindowPos(m.Handle, win.Handle, 0, 0, 0, 0, 0x4013); } first = lead; // in a common scene the right one is in front
+            bool lead = zoo.Crew.Front == mind; if (lead && !first && !away && !listening) { if (zoo.Set.Top) Top(true); if (zoo.Crew.Of(mind) is { } d) { nint over = win.Handle; foreach (var m in d.Cast) if (m != mind && m.Handle != 0) { if (Native.Under(over) != m.Handle) Native.SetWindowPos(m.Handle, over, 0, 0, 0, 0, 0x4013); over = m.Handle; } } } first = lead; // in a common scene the right one is in front
             if (away) { waiting = false; Thread.Sleep(300); Interlocked.Exchange(ref strokes, 0); continue; }
             var c = Native.Cursor;
 
