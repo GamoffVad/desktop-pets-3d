@@ -13,7 +13,7 @@ internal sealed partial class RoverBrain : Mind
     private Vector2 lastCursor, cursorNow; private Vector3 cur, curV; private float still, busy, idleFor, moodLeft, time, strokeLeft, strokeSign, startleCool, shakeLeft, shakeSign, wanderIn = 18, goalX, goalPace = 55, goFor, zIn, look, glide, dizzy; private int strokes, shakes; private bool walking, standing, onWindow, petted, moving; private (float L, float T, float R, float B)? window;
     private float idleYaw, otherSide, yawIn = 8, lidFor, lidCool, noseFor, noseCool, aboveFor, aboveCool, around, aroundLast, glanceIn = 4, glanceLeft, fidgetIn = 4, courseCool; private Vector3 glance; private (int What, float T, float Len)? fidget; private string say = "", shown = ""; private float sayLeft, sayWeight;
 
-    public RoverBrain(int seed = 0) { rnd = seed == 0 ? new() : new(seed); b = new(Model, seed + 5); idleYaw = (rnd.Next(2) * 2 - 1) * R(46, 76); b.SetYaw(idleYaw); b.Landed += hit => { if (hit > 90) Puffs(Math.Min(hit * .2f, 60), hit > 260 ? 8 : 4); }; Mood = UserMood = Mood.Calm; }
+    public RoverBrain(int seed = 0) { rnd = seed == 0 ? new() : new(seed); b = new(Model, seed + 5); idleYaw = (rnd.Next(2) * 2 - 1) * R(46, 76); b.SetYaw(idleYaw); b.Landed += hit => { F.Land(hit); if (hit > 90) Puffs(Math.Min(hit * .2f, 60), hit > 260 ? 8 : 4); }; Mood = UserMood = Mood.Calm; }
     private float R(float a, float z) => a + (float)rnd.NextDouble() * (z - a); private static float Smooth(float a, float z, float x) { x = Math.Clamp((x - a) / (z - a), 0, 1); return x * x * (3 - 2 * x); }
     private float Px => Size / RoverRenderer.Span; private float FloorY => onWindow && window is { } w ? w.T : Area.B; private float Ground => FloorY - Middle * Px; private float Wide => 27.5f * MathF.Abs(MathF.Cos(b.Yaw * .01745f)) + 44 * MathF.Abs(MathF.Sin(b.Yaw * .01745f));
     public override bool Lively => Dragged || !standing || scene is not null || walking || busy > 0 || sprites.Count > 0 || rays.Count > 0 || Velocity.Length() > 12 || b.Air || Math.Abs(b.LidNow) > .02f; public override string State => scene?.ToString() ?? (Asleep ? "asleep" : "idle");
@@ -34,24 +34,25 @@ internal sealed partial class RoverBrain : Mind
     private void Walk(float x, float pace) { goalX = Math.Clamp(x, Left, Right); goalPace = pace; walking = true; goFor = 0; }
     private float Left => (onWindow && window is { } w ? w.L : Area.L) + Side * Px; private float Right => Math.Max(Left, (onWindow && window is { } w ? w.R : Area.R) - Side * Px);
     /// <summary>Words on the glass of the face. The light bars make room for them.</summary>
-    private void Say(string s, float seconds) { say = s; sayLeft = seconds; }
+    private readonly Foley F = new(.8f); private bool aired, open_;
+    private void Say(string s, float seconds) { F.Talk(s); say = s; sayLeft = seconds; }
     /// <summary>A click: the answer depends on where it lands.</summary>
     public override void Poke() => Poke(-1);
     internal const int Lidar = 0, Flag = 1, Lid = 2, Glass = 3, Wheels = 4, Wall = 5, Tail = 6;
     internal void Poke(int kind)
     {
         bool was = Asleep; Wake(); idleFor = 0; if (was || !standing) return; int n = kind; if (n < 0) { n = Flat(cur - b.FlagNow) < 13 || Flat(cur - (b.FlagNow with { Z = b.FlagNow.Z - 26 })) < 7 ? Flag : Flat(cur - b.HeadNow) < 13 ? Lidar : cur.Z < 20 ? Wheels : Flat(cur - b.FaceNow) < 19 && MathF.Cos(b.Yaw * .01745f) > .2f ? Glass : Flat(cur - b.TailNow) < 16 && MathF.Cos(b.Yaw * .01745f) < .7f ? Tail : cur.Z > 48 ? Lid : rnd.Next(3) switch { 0 => Wall, 1 => Tail, _ => Lid }; if (n == lastPoke && n > Flag && rnd.Next(3) == 0) n = Wall; }
-        lastPoke = pokeKind = n; Begin(RoverScene.Poked);
+        lastPoke = pokeKind = n; F.Do(n switch { Glass => "glass", Flag => "star", Lid => "knock", Wheels => "tick", _ => "knock" }, .24f, n == Lid ? .8f : 1); Begin(RoverScene.Poked);
     }
 
     // ---------------------------------------------------------------- signs, light and things in the air
     private static readonly Vector3 PaperWhite = new(1.15f, 1.12f, 1.02f), PaperYellow = new(1.35f, 1.02f, .26f); private void Paper(int cell, Vector3 p, float size, float turn = 0) => pins.Add(new() { Cell = cell, P = p, Size = size, Turn = turn, Age = 1, Life = 99, Colour = cell == Sprite.Kick ? PaperYellow : PaperWhite });
     private void Emit(int cell, Vector3 p, Vector3 v, float size, float life, Vector3 colour, float pull = 0, float spin = 0, float turn = 0) { if (sprites.Count < 48) sprites.Add(new() { Cell = cell, P = new(Math.Clamp(p.X, -96, 96), p.Y, Math.Min(p.Z, 156)), V = v, Size = size, Life = life, Colour = colour, Pull = pull, Spin = spin, Turn = turn }); }
     private static readonly Vector3 Gold = new(1.6f, 1.2f, .42f), Rose = new(1.5f, .25f, .38f), Blue = new(.5f, 1.1f, 1.6f), Dust = new(.62f, .58f, .52f), White = new(1.4f, 1.4f, 1.35f), Rain = new(.45f, .9f, 1.5f), Leaf = new(.5f, 1.4f, .6f);
-    private void Sign(int cell, Vector3 colour, float size = 26) => Emit(cell, b.HeadNow + new Vector3(16, -40, 16), new(3, 0, 8), size, 1.4f, colour, 0, 0, .14f);
-    private void Hearts(int n) { for (int i = 0; i < n; i++) Emit(Sprite.Heart, b.HeadNow + new Vector3(R(-20, 20), -45, R(6, 18)), new(R(-6, 6), 0, R(14, 24)), R(11, 17), R(1.1f, 1.8f), Rose, 0, R(-.5f, .5f), R(-.3f, .3f)); }
-    private void Stars(Vector3 at, int n, float speed, Vector3 colour) { for (int i = 0; i < n; i++) { float a = R(0, 6.28f), life = R(.45f, .95f); var v = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * speed * R(.5f, 1); while (life > .2f && (MathF.Abs(at.X + v.X * life) > 96 || at.Z + (v.Z - 30 * life) * life < 7 || at.Z + v.Z * life > 158)) life *= .85f; Emit(Sprite.Star, at with { Y = -50 }, v, R(7, 14), life, colour, -60, R(-4, 4), a); } }
-    private void Puffs(float speed, int n) { for (int i = 0; i < n; i++) { float s = i % 2 == 0 ? 1 : -1; Emit(Sprite.Puff, new(b.X + s * Wide * .8f, -26, 10), new(s * speed * R(.4f, 1), 0, R(3, 12)), R(9, 17), R(.35f, .75f), Dust); } }
+    private void Sign(int cell, Vector3 colour, float size = 26) { if (cell == Sprite.Bang) F.Chirp("wow"); else if (cell == Sprite.Ask) F.Chirp("ask"); Emit(cell, b.HeadNow + new Vector3(16, -40, 16), new(3, 0, 8), size, 1.4f, colour, 0, 0, .14f); }
+    private void Hearts(int n) { F.Heart(); for (int i = 0; i < n; i++) Emit(Sprite.Heart, b.HeadNow + new Vector3(R(-20, 20), -45, R(6, 18)), new(R(-6, 6), 0, R(14, 24)), R(11, 17), R(1.1f, 1.8f), Rose, 0, R(-.5f, .5f), R(-.3f, .3f)); }
+    private void Stars(Vector3 at, int n, float speed, Vector3 colour) { F.Spark(n); for (int i = 0; i < n; i++) { float a = R(0, 6.28f), life = R(.45f, .95f); var v = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * speed * R(.5f, 1); while (life > .2f && (MathF.Abs(at.X + v.X * life) > 96 || at.Z + (v.Z - 30 * life) * life < 7 || at.Z + v.Z * life > 158)) life *= .85f; Emit(Sprite.Star, at with { Y = -50 }, v, R(7, 14), life, colour, -60, R(-4, 4), a); } }
+    private void Puffs(float speed, int n) { F.Dust(n); for (int i = 0; i < n; i++) { float s = i % 2 == 0 ? 1 : -1; Emit(Sprite.Puff, new(b.X + s * Wide * .8f, -26, 10), new(s * speed * R(.4f, 1), 0, R(3, 12)), R(9, 17), R(.35f, .75f), Dust); } }
     private void Note(float x = 0) => Emit(rnd.Next(2) == 0 ? Sprite.Note : Sprite.Notes, b.HeadNow + new Vector3(x + R(-26, 26), -45, R(6, 14)), new(R(-12, 12), 0, R(18, 27)), R(16, 24), R(1.1f, 1.7f), rnd.Next(3) switch { 0 => Gold, 1 => Blue, _ => new(1.4f, .5f, .4f) }, 0, R(-.8f, .8f), R(-.25f, .25f));
     private void Beam(Vector3 from, Vector3 dir, float length, float wide, float power, Vector3 colour, float narrow = .16f, bool holo = false) { var side = Vector3.Cross(dir, Vector3.UnitY); float s = side.Length(); if (s < .03f || power < .01f) return; side *= wide / s; var z = dir * length / 2; var c = from + z; rays.Add(new() { Kind = Ray.Beam, M = new(side.X, side.Y, side.Z, 0, 0, 1, 0, 0, z.X, z.Y, z.Z, 0, c.X, c.Y, c.Z, 1), Power = power * Smooth(.03f, .35f, s), A = narrow, B = holo ? 1 : 0, Colour = colour }); }
     private void Disc(int kind, Vector3 at, float size, float power, float a, Vector3 colour, float extra = 0) { if (power < .01f) return; rays.Add(new() { Kind = kind, M = new(size, 0, 0, 0, 0, 1, 0, 0, 0, 0, size, 0, at.X, at.Y, at.Z, 1), Power = power, A = a, B = extra, Colour = colour }); }
@@ -66,7 +67,7 @@ internal sealed partial class RoverBrain : Mind
     // ================================================================ one step
     public override void Step(float dt, Vector2 cursor)
     {
-        dt = Math.Clamp(dt, 1e-4f, .05f); time += dt; idleFor += dt; cursorNow = cursor; Vector2 cv = (cursor - lastCursor) / Math.Max(dt, .001f); if (lastCursor == default) cv = default; lastCursor = cursor; float speed = cv.Length(); cur = From(cursor, -60); curV += (new Vector3(cv.X, 0, -cv.Y) / Px - curV) * (1 - MathF.Exp(-dt * 12)); float cs = curV.Length();
+        dt = Math.Clamp(dt, 1e-4f, .05f); time += dt; idleFor += dt; Pose.Light = default; cursorNow = cursor; Vector2 cv = (cursor - lastCursor) / Math.Max(dt, .001f); if (lastCursor == default) cv = default; lastCursor = cursor; float speed = cv.Length(); cur = From(cursor, -60); curV += (new Vector3(cv.X, 0, -cv.Y) / Px - curV) * (1 - MathF.Exp(-dt * 12)); float cs = curV.Length();
         bool moved = speed > 3; if (still > 240 && moved && !Asleep) Begin(RoverScene.Hello); still = moved ? 0 : still + dt; busy = cs > 20 ? .8f : Math.Max(0, busy - dt); startleCool -= dt; lidCool -= dt; noseCool -= dt; aboveCool -= dt; courseCool -= dt; if (moodLeft > 0 && (moodLeft -= dt) <= 0) Mood = UserMood; float dist = Flat(cur - b.HeadNow);
 
         // ---- sleep and waking
@@ -76,7 +77,7 @@ internal sealed partial class RoverBrain : Mind
         rays.Clear(); pins.Clear(); things.Clear(); b.Clear(); Social(dt); Travel(dt); Pet(dt, cv, cs); Circles(dt, cs);
         if (Dragged || !standing) fidget = null; else if (Asleep) Sleep(dt); else { Idle(dt, cs); Choose(dt); }
         RunScene(dt); if (calls) b.FlagLight = Math.Max(b.FlagLight, .5f + .5f * MathF.Sin(time * 5)); if (Dragged || !standing) Carried(dt); if (walking && standing) Road();
-        if (cs > 60 && Flat(cur - b.FlagNow) < 11) b.Whip(Math.Clamp(curV.X * 1.6f, -420, 420) * dt * 12, 0); // the pointer plucks the flag
+        if (cs > 60 && Flat(cur - b.FlagNow) < 11) { b.Whip(Math.Clamp(curV.X * 1.6f, -420, 420) * dt * 12, 0); F.Do("star", .09f, 1.4f, .5f); } // the pointer plucks the flag
 
         // ---- the words on the glass: the old ones go out, then the new ones light up
         if (sayLeft > 0) { sayLeft -= dt; if (say != shown && sayWeight < .05f) shown = say; } bool same = sayLeft > 0 && say == shown; sayWeight += ((same ? 1 : 0) - sayWeight) * (1 - MathF.Exp(-dt * (same ? 9 : 22))); b.Words = sayLeft > 0 ? 1 : 0;
@@ -87,6 +88,7 @@ internal sealed partial class RoverBrain : Mind
         // ---- what the picture needs
         float up = standing ? 0 : Math.Max(0, (Ground - Position.Y) / Px); b.Paint(Pose); if (up > 0) for (int i = 0; i < 9; i++) { float k = Math.Clamp(1 - up / 70, 0, 1); Pose.Spots[i].W *= k; }
         Pose.Time = time; Pose.Text = shown; Pose.TextWeight = sayWeight < .02f ? 0 : sayWeight; Pose.Sprites.Clear(); Pose.Sprites.AddRange(pins); Pose.Sprites.AddRange(sprites); Pose.Rays.Clear(); Pose.Rays.AddRange(rays); Pose.Things.Clear(); Pose.Things.AddRange(things);
+        if (open_ ? b.LidNow < .07f : b.LidNow > .13f) { open_ = !open_; F.Do(open_ ? "lid_open" : "lid_close", .4f, 1, .5f); } if (b.Air && !aired) F.Hop(); aired = b.Air; float when = at; F.Step(dt, this, scene == RoverScene.Together ? Foley.Key(this, duet, ref when) : Foley.Key(scene), when, (standing ? MathF.Abs(Velocity.X) : Velocity.Length()) / Px, b.Yaw, "rover_drive", standing && !b.Air);
     }
     private static float Flat(Vector3 d) => MathF.Sqrt(d.X * d.X + d.Z * d.Z);
 
@@ -101,7 +103,7 @@ internal sealed partial class RoverBrain : Mind
         if (!standing)
         {
             float before = Position.Y + Middle * Px; Velocity.Y = Math.Min(Velocity.Y + 1500 * Px * dt, 1500 * Px); Velocity.X = Math.Clamp(Velocity.X, -900 * Px, 900 * Px); Position += Velocity * dt; Sides(); float after = Position.Y + Middle * Px, floor = Area.B; bool top = window is { } w && before <= w.T + 6 * Px && w.T > Area.T + Tall * Px && Position.X > w.L + 40 * Px && Position.X < w.R - 40 * Px && w.T < Area.B - 8 * Px; if (top) floor = window!.Value.T;
-            if (after < floor) return; Position.Y = floor - Middle * Px; onWindow = top; standing = true; float hit = Velocity.Y / Px; Velocity.Y = 0; b.Bump(-Math.Min(hit / 95, 6)); b.Tilt(R(-40, 40), R(-60, 60)); b.Whip(R(-160, 160), 120); if (hit > 160) { b.Hop(hit * R(.13f, .2f)); Puffs(48, 8); } if (dizzy > 0) { dizzy = 0; Begin(RoverScene.Dizzy); } else if (hit > 620) Begin(RoverScene.Fell); else if (hit > 200) { Say("СТОЮ", 1.4f); } return;
+            if (after < floor) return; Position.Y = floor - Middle * Px; onWindow = top; standing = true; float hit = Velocity.Y / Px; F.Land(hit); Velocity.Y = 0; b.Bump(-Math.Min(hit / 95, 6)); b.Tilt(R(-40, 40), R(-60, 60)); b.Whip(R(-160, 160), 120); if (hit > 160) { b.Hop(hit * R(.13f, .2f)); Puffs(48, 8); } if (dizzy > 0) { dizzy = 0; Begin(RoverScene.Dizzy); } else if (hit > 620) Begin(RoverScene.Fell); else if (hit > 200) { Say("СТОЮ", 1.4f); } return;
         }
         Position.Y = Ground; Velocity.Y = 0;
         if (Wander && !Attend && !Asleep && scene is null && !walking && !petted && (wanderIn -= dt) < 0) { wanderIn = R(26, 70); for (int i = 0; i < 8; i++) { float x = R(Left, Right); if (MathF.Abs(x - Position.X) > 110 * Px && MathF.Abs(x - cursorNow.X) > 80 * Px && !Covered(new(x, Position.Y))) { Walk(x, R(42, 66)); break; } } }
@@ -112,7 +114,7 @@ internal sealed partial class RoverBrain : Mind
         }
         Velocity.X += (want - Velocity.X) * (1 - MathF.Exp(-dt * (glide != 0 ? 6 : 3.2f))); if (!walking && glide == 0 && MathF.Abs(Velocity.X) < 2) Velocity.X = 0; Position.X += Velocity.X * dt; Sides(); glide = 0;
     }
-    private void Sides() { float w = Side * Px, l = Area.L + w, r = Math.Max(l, Area.R - w); if (Position.X < l || Position.X > r) { Position.X = Math.Clamp(Position.X, l, r); if (MathF.Abs(Velocity.X) > 60 * Px) { b.Bump(-1.5f); b.Whip(Velocity.X / Px); } Velocity.X *= -.25f; } }
+    private void Sides() { float w = Side * Px, l = Area.L + w, r = Math.Max(l, Area.R - w); if (Position.X < l || Position.X > r) { Position.X = Math.Clamp(Position.X, l, r); if (MathF.Abs(Velocity.X) > 60 * Px) { F.Wall(MathF.Abs(Velocity.X) / Px); b.Bump(-1.5f); b.Whip(Velocity.X / Px); } Velocity.X *= -.25f; } }
     /// <summary>On the way: turn signal, then straight on; the bow looks along the road.</summary>
     private void Road()
     {

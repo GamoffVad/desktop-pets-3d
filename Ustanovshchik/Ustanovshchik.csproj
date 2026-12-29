@@ -10,7 +10,7 @@
     <RootNamespace>Ustanovshchik</RootNamespace>
     <AssemblyTitle>Установка: Двадцатка, Навигатор и Ровер</AssemblyTitle>
     <Product>Двадцатка, Навигатор и Ровер</Product>
-    <Version>1.5.1</Version>
+    <Version>1.6.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>

@@ -20,8 +20,8 @@ internal sealed class Pill(IDesk m, string title, bool main = false, Geometry? s
     public override bool Tick(double dt) { bool b = Go(ref lit, on?.Invoke() == true ? 1 : 0, 15, dt); if (b) InvalidateVisual(); return base.Tick(dt) | b; }
     protected override void Paint(DrawingContext d)
     {
-        double k = main ? 1 : lit, w = ActualWidth, h = ActualHeight; Plate(d, S.Card); if (k > .01) { d.DrawRoundedRectangle(Skin.Fill(Skin.Mix(S.Accent, S.Contrast ? S.Accent : Colors.White, .22 * Hover), k), S.Contrast ? Skin.Line(S.Ink, 1 + Hover) : null, All, Round, Round); }
-        var ink = Skin.Mix(S.Ink, S.OnAccent, k); if (Bare && sign is not null) { Sign(d, sign, (w - 17) / 2, (h - 17) / 2, 17, ink, 2); return; } double g = sign is null ? 0 : 15; var t = M.Text(Title, size, main, ink, Math.Max(10, w - g - 10)); double x = (w - t.Width - (g > 0 ? g + 5 : 0)) / 2; if (sign is not null) { Sign(d, sign, x, (h - g) / 2, g, ink, 1.6); x += g + 5; } d.DrawText(t, new(x, (h - t.Height) / 2));
+        double k = main ? 1 : lit, w = ActualWidth, h = ActualHeight; Plate(d, S.Card, 1, k); if (k > .01 && !S.Holo) { d.DrawRoundedRectangle(Skin.Fill(Skin.Mix(S.Accent, S.Contrast ? S.Accent : Colors.White, .22 * Hover), k), S.Contrast ? Skin.Line(S.Ink, 1 + Hover) : null, All, Round, Round); }
+        var ink = S.Holo ? S.Ink : Skin.Mix(S.Ink, S.OnAccent, k); if (Bare && sign is not null) { Sign(d, sign, (w - 15) / 2, (h - 15) / 2, 15, ink, 2); return; } double g = sign is null ? 0 : 15; var t = M.Text(Title, size, main, ink, Math.Max(10, w - g - 10)); double x = (w - t.Width - (g > 0 ? g + 5 : 0)) / 2; if (sign is not null) { Sign(d, sign, x, (h - g) / 2, g, ink, 1.6); x += g + 5; } d.DrawText(t, new(x, (h - t.Height) / 2));
     }
 }
 
@@ -38,7 +38,7 @@ internal sealed class Chip : Part, IHint
     public override void Press() { if (down && at > .5) { down = false; cross!(); M.Stir(true); } else base.Press(); } public override bool Key(Key k) { if (cross is not null && k is System.Windows.Input.Key.Delete or System.Windows.Input.Key.Back && cross is not null) { cross(); M.Stir(true); return true; } down = false; return base.Key(k); }
     protected override void Paint(DrawingContext d)
     {
-        double h = ActualHeight, x = Slim ? 0 : 9, g = Slim ? 13 : 14, f = Slim ? 12 : 12.5; bool lit = strong?.Invoke() ?? false; if (Slim) { if (Hover > .01) d.DrawRoundedRectangle(Skin.Fill(S.Hover, .7 * Hover), null, new(-5, 0, ActualWidth + 6, h), Round, Round); } else { Plate(d, S.Card); if (!S.Contrast) d.DrawRoundedRectangle(Skin.Fill(S.Accent, lit ? .16 : .0), Skin.Line(S.Accent, 1, lit ? .5 : .16), new(.5, .5, ActualWidth - 1, h - 1), Round, Round); }
+        double h = ActualHeight, x = Slim ? 0 : 9, g = Slim ? 13 : 14, f = Slim ? 12 : 12.5; bool lit = strong?.Invoke() ?? false; if (Slim) { if (Hover > .01) d.DrawRoundedRectangle(Skin.Fill(S.Hover, .7 * Hover), null, new(-5, 0, ActualWidth + 6, h), Round, Round); } else { Plate(d, S.Card, 1, lit ? .5 : 0); if (!S.Contrast && !S.Holo) d.DrawRoundedRectangle(Skin.Fill(S.Accent, lit ? .16 : .0), Skin.Line(S.Accent, 1, lit ? .5 : .16), new(.5, .5, ActualWidth - 1, h - 1), Round, Round); }
         var c = lit ? S.Accent : Skin.Mix(S.Soft, S.Ink, Hover); Sign(d, sign, x, Math.Round((h - g) / 2), g, S.Contrast ? S.Ink : S.Accent, 1.5); var t = M.Text(text(), f, false, S.Contrast ? S.Ink : Slim ? c : S.Ink, Math.Max(12, ActualWidth - x - g - 5 - (cross is null ? 6 : 22))); d.DrawText(t, new(x + g + 5, (h - t.Height) / 2)); if (cross is not null) Sign(d, Signs.Cross, ActualWidth - 20, (h - 13) / 2, 13, at > .5 ? S.Ink : S.Soft, 1.5);
     }
 }
@@ -48,7 +48,7 @@ internal sealed class Dot(IDesk m, Glow g, Func<bool> chosen) : Part(m, Names[(i
 {
     private static readonly string[] Names = ["Голубой", "Зелёный", "Янтарный", "Розовый", "Сиреневый", "Белый"]; private double on = chosen() ? 1 : 0; protected override double Round => ActualHeight / 2; public string? Hint => Title; protected override bool? Is => chosen(); protected override AutomationControlType Kind => AutomationControlType.RadioButton;
     public override bool Tick(double dt) { bool b = Go(ref on, chosen() ? 1 : 0, 15, dt); if (b) InvalidateVisual(); return base.Tick(dt) | b; }
-    protected override void Paint(DrawingContext d) { var c = Skin.Glass(g, false, false).Accent; var p = new Point(ActualWidth / 2, ActualHeight / 2); double r = 6.5 + 1.2 * Hover; d.DrawEllipse(Skin.Fill(c, .22), null, p, r + 2.6, r + 2.6); d.DrawEllipse(Skin.Fill(c), null, p, r, r); if (on > .01) d.DrawEllipse(null, Skin.Line(S.Ink, 1.6, on), p, r + 3, r + 3); }
+    protected override void Paint(DrawingContext d) { var c = Skin.Glass(g, false, false).Accent; var p = new Point(ActualWidth / 2, ActualHeight / 2); double r = 5.5 + 1.1 * Hover; d.DrawEllipse(Skin.Fill(c, .22), null, p, r + 2.6, r + 2.6); d.DrawEllipse(Skin.Fill(c), null, p, r, r); if (on > .01) d.DrawEllipse(null, Skin.Line(S.Ink, 1.6, on), p, r + 3, r + 3); }
 }
 
 /// <summary>A line of the small menu of a card.</summary>
@@ -97,7 +97,7 @@ internal sealed class Hours : Part
     }
     protected override void Paint(DrawingContext d)
     {
-        var v = get(); Plate(d, S.Card); double c = ActualWidth / 2, h = ActualHeight; if (Lead is not null) { var w = M.Text(Lead, 14, false, S.Soft); d.DrawText(w, new(16, (h - w.Height) / 2)); } var a = M.Text(v.Hours.ToString(), 14, true, S.Ink); var b = M.Text(v.Minutes.ToString("00"), 14, true, S.Ink); var q = M.Text(":", 14, true, S.Soft); bool f = IsKeyboardFocused; int lit = f ? minutes ? 1 : 0 : hot; if (lit >= 0) { var z = lit == 0 ? new Rect(c - 7 - a.Width - 3, 4, a.Width + 6, h - 8) : new Rect(c + 4, 4, b.Width + 6, h - 8); d.DrawRoundedRectangle(Skin.Fill(S.Accent, f ? .34 : .16), null, z, 5, 5); }
+        var v = get(); Plate(d, S.Card); double c = ActualWidth / 2, h = ActualHeight; if (Lead is not null) { var w = M.Text(Lead, 13, false, S.Soft); d.DrawText(w, new(11, (h - w.Height) / 2)); } var a = M.Text(v.Hours.ToString(), 13, true, S.Ink); var b = M.Text(v.Minutes.ToString("00"), 13, true, S.Ink); var q = M.Text(":", 13, true, S.Soft); bool f = IsKeyboardFocused; int lit = f ? minutes ? 1 : 0 : hot; if (lit >= 0) { var z = lit == 0 ? new Rect(c - 7 - a.Width - 3, 4, a.Width + 6, h - 8) : new Rect(c + 4, 4, b.Width + 6, h - 8); d.DrawRoundedRectangle(Skin.Fill(S.Accent, f ? .34 : .16), null, z, 5, 5); }
         double y = (h - a.Height) / 2; d.DrawText(a, new(c - 7 - a.Width, y)); d.DrawText(q, new(c - q.Width / 2, y - 1)); d.DrawText(b, new(c + 7, y));
     }
 }

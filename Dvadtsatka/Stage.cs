@@ -14,7 +14,7 @@ namespace Dvadtsatka;
 /// <summary>What every pet needs to become a transparent picture: the video card, targets, signs in the air, light around lamps, the copy to memory.</summary>
 internal abstract unsafe class Stage : IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)] protected struct Frame { public Matrix4x4 ViewProj, LightProj; public Vector4 Eye, Morph, Fx, Die0; public Matrix4x4 DieWorld; public Vector4 Size, Tint, CutA, CutB; }
+    [StructLayout(LayoutKind.Sequential)] protected struct Frame { public Matrix4x4 ViewProj, LightProj; public Vector4 Eye, Morph, Fx, Die0; public Matrix4x4 DieWorld; public Vector4 Size, Tint, CutA, CutB; public Vector4 FarC, FarAt, NearC, NearAt; public SceneLight Scene { set { FarC = new(value.Sky, value.Dim); FarAt = new(value.SkyFrom, 0); NearC = new(value.Tree, 0); NearAt = new(value.TreeAt, 0); } } }
     protected const int Samples = 4;
     protected readonly ID3D11Device dev; protected readonly ID3D11DeviceContext ctx; private readonly List<IDisposable> own = []; private readonly string code;
     protected readonly ID3D11Buffer cbFrame, cbPart, cbSprites; protected readonly ID3D11ShaderResourceView glyphs; protected readonly ID3D11VertexShader vsFull, vsSprite; protected readonly ID3D11PixelShader psSprite, psBright, psX, psY, psFinal;

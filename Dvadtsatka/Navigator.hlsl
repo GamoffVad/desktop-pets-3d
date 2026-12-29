@@ -51,13 +51,20 @@ float2 Diodes(float2 r)
     float d0 = Sign2((int)EyeC.x, c, B, s), d1 = Sign2((int)EyeC.y, c, B, s); float on = lerp(smoothstep(e, -e, d0), smoothstep(e, -e, d1), EyeC.z); float2 g = abs(frac(q) - .5); float dot_ = 1 - smoothstep(.36, .47, max(g.x, g.y)); return float2(on * (1.06 - .05 * length(p)), lerp(lerp(.30, 1.08, dot_), .86, far));
 }
 
+// a beach ball of thin vinyl: six stripes, welded seams, small folds towards the two caps; q is the place on the ball that turns with it
+float3 BeachBall(float3 q, inout float3 N, out float rough)
+{
+    float a = atan2(q.y, q.x) / (2 * PI) * 6 + 6, s = frac(a), e = max(fwidth(a), .004), z = abs(q.z); if (e > 1) e = .02; int n = (int)floor(a) % 6; float3 c = n % 2 ? float3(.90, .88, .83) : n % 4 ? float3(.012, .19, .64) : float3(.78, .028, .020); if (n == 4) c = float3(.93, .52, .02);
+    float cap = smoothstep(.950, .956, z), d = min(s, 1 - s), ring = 1 - smoothstep(.0, .010, abs(z - .953)); c = lerp(c, float3(.90, .88, .83), cap); float seam = (1 - smoothstep(.012, .012 + e * 1.5, d)) * (1 - cap); c *= 1 - .30 * max(seam, ring);
+    float near = smoothstep(.45, .93, z) * (1 - cap), w = sin(a * 25 + 3 * sin(q.z * 9)) * near; N = normalize(N + ddx(w) * 0 + float3(cos(a * 25), sin(a * 19), 0) * near * .10 + (d < .05 ? (s < .5 ? 1 : -1) * (1 - d / .05) * .16 * (1 - cap) * normalize(float3(-q.y, q.x, .001)) : 0));
+    c *= 1 - .10 * near * (.5 + .5 * w); rough = .13 + .07 * Noise(q.xy * 6 + q.z * 5) + .1 * seam; return c;
+}
 float4 PSNav(NOut i) : SV_Target
 {
     float3 V = normalize(Eye.xyz - i.W), Ng = normalize(i.N), N = Ng, base, glow = 0; float rough, metal = 0, ao = 1; int k = (int)Kind.x;
     if (k == 2)
     {   // a beach ball: six stripes and two caps, painted from the turn of the sphere
-        float3 q = normalize(i.T.xyz); float a = atan2(q.y, q.x) / (2 * PI) * 6 + 6, s = frac(a), e = fwidth(a); float3 c0 = float3(.80, .10, .07), c1 = float3(.93, .90, .82), c2 = float3(.05, .33, .72); int n = (int)floor(a) % 6; base = n % 2 ? c1 : n % 4 ? c2 : c0;
-        base = lerp(base, float3(.93, .90, .82), smoothstep(.955, .965, abs(q.z))); base *= lerp(.72, 1, smoothstep(0, .02 + min(e, .4), min(s, 1 - s))); rough = .32;
+base = BeachBall(normalize(i.T.xyz), N, rough);
     }
     else
     {
@@ -72,17 +79,17 @@ float4 PSNav(NOut i) : SV_Target
         }
     }
     if (dot(Ng, V) < -.15) { N = -N; Ng = -Ng; }
-    base = max(base, .003); float a = rough; float3 F0 = lerp(.04, base, metal), R = reflect(-V, N); float nv = saturate(dot(N, V)), sh = Shadow(i.L), low = saturate(.58 + i.W.z / 60), coat = k == 2 ? 0 : .32 * (1 - metal) * saturate(1.2 - a);
+    base = max(base, .003); float a = rough; float3 F0 = lerp(.04, base, metal), R = reflect(-V, N); float nv = saturate(dot(N, V)), sh = Shadow(i.L), low = saturate(.58 + i.W.z / 60), coat = k == 2 ? .55 : .32 * (1 - metal) * saturate(1.2 - a);
     float3 c = Sun(N, V, normalize(float3(-.55, -.62, .72)), float3(2.6, 2.33, 2.0) * sh, base, F0, max(a, .1), metal) + Sun(N, V, normalize(float3(.86, .55, .45)), float3(1.5, 2.3, 3.4), base, F0, max(a, .1), metal) * lerp(.2, 1, ao) + Sun(N, V, normalize(float3(.62, -.75, .10)), float3(.34, .35, .40), base, F0, max(a, .1), metal);
     float3 la = NB[1]._41_42_43 + mul(float3(-1.4, -24, 33), (float3x3)NB[1]) - i.W; float ld = dot(la, la); c += Sun(N, V, la / sqrt(ld), Belly.rgb * Belly.w * 95 / (ld + 60), base, F0, max(a, .35), metal) * ao;  // the lamp on the belly lights what is before it
     float3 F = F0 + (max(1 - a, F0) - F0) * pow(1 - nv, 5); float so = saturate(pow(nv + ao, exp2(-16 * a - 1)) - 1 + ao); float3 bounce = float3(.16, .13, .10) * saturate(-N.z * .6 + .4);
     c += base * (1 - metal) * (Studio(N, 1) + bounce) * ao * .54 * lerp(.74, 1, sh) * low + Studio(R, a) * F * so * low; if (coat > 0) { float fc = .04 + .96 * pow(1 - saturate(dot(Ng, V)), 5); c = c * (1 - coat * fc) + Studio(reflect(-V, Ng), .14) * fc * coat * ao * low; }
-    c = max(lerp(dot(c, float3(.2126, .7152, .0722)), c, 1.08), 0); return float4(min(c, 2.1) + glow, 1);
+    c = Evening(c, i.W, N, V, base, F0, a, metal, ao); c = max(lerp(dot(c, float3(.2126, .7152, .0722)), c, 1.08), 0); return float4(min(c, 2.1) + glow, 1);
 }
 // the glass over the face and the lamp: almost clear from the front, a mirror along the edge
 float4 PSGlass(NOut i) : SV_Target
 {
-    float3 V = normalize(Eye.xyz - i.W), N = normalize(i.N); if (dot(N, V) < 0) discard; float nv = saturate(dot(N, V)), f = .04 + .96 * pow(1 - nv, 5), sh = Shadow(i.L); float3 c = Studio(reflect(-V, N), .07) * float3(.62, .58, .55) * f * .62 + Sun(N, V, normalize(float3(-.55, -.62, .72)), float3(3.8, 3.2, 2.55) * sh, 0, .04, .12, 0); float a = saturate(.03 + f * .55); return float4(min(c, 1.3), a);
+    float3 V = normalize(Eye.xyz - i.W), N = normalize(i.N); if (dot(N, V) < 0) discard; float nv = saturate(dot(N, V)), f = .04 + .96 * pow(1 - nv, 5), sh = Shadow(i.L); float3 c = Studio(reflect(-V, N), .07) * float3(.62, .58, .55) * f * .62 + Sun(N, V, normalize(float3(-.55, -.62, .72)), float3(3.8, 3.2, 2.55) * sh, 0, .04, .12, 0); c = Evening(c, i.W, N, V, 0, .04, .12, 0, 1); float a = saturate(.03 + f * .55); return float4(min(c, 1.3), a);
 }
 
 // ---------------------------------------------------------------- light in the air: beams, the map over the hand, rings on the floor

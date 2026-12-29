@@ -89,9 +89,7 @@ internal abstract class Pane : FrameworkElement, IDesk
     private Rect Glass => new(shown.X - origin.X, shown.Y - origin.Y, shown.Width, shown.Height); private Brush? fill, lines, bottom; private Pen? edge;
     private void Mix()
     {
-        LinearGradientBrush Down(Color a, Color b) { var g = new LinearGradientBrush(a, b, 90); g.Freeze(); return g; } static Color A(Color c, double a) => Color.FromArgb((byte)(255 * a), c.R, c.G, c.B); var s = Skin; if (s.Contrast) { fill = Skin.Fill(s.Panel); edge = Skin.Line(s.Edge, 2); return; } if (!s.Glassy) { fill = Skin.Fill(s.Panel, .985); edge = Skin.Line(Skin.Mix(s.Edge, s.Accent, .35), 1.2); return; }
-        fill = s.Look is not null ? Down(A(Skin.Mix(s.Panel, Colors.White, .06), .93), A(s.Panel, .96)) : Down(A(Skin.Mix(Color.FromRgb(0x22, 0x32, 0x40), s.Accent, .05), .90), A(Color.FromRgb(0x12, 0x1B, 0x24), .93)); var r = new RadialGradientBrush(A(s.Accent, .17), A(s.Accent, 0)) { Center = new(.5, 1.05), GradientOrigin = new(.5, 1.05), RadiusX = .75, RadiusY = .8 }; r.Freeze(); bottom = r; edge = new Pen(Down(A(Skin.Mix(s.Accent, Colors.White, .55), .62), A(s.Accent, .30)), 1); edge.Freeze();
-        double u = 1 / Dpi; int step = Math.Max(3, (int)Math.Round(2.6 * Dpi)); var t = new DrawingBrush(new GeometryDrawing(Skin.Fill(Skin.Mix(s.Accent, Colors.White, .4), .055), null, new RectangleGeometry(new(0, 0, 8 * u, u)))) { TileMode = TileMode.Tile, ViewportUnits = BrushMappingMode.Absolute, Viewport = new(0, 0, 8 * u, step * u), ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new(0, 0, 8 * u, step * u), Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }; t.Freeze(); lines = t;
+        var coat = new Coat(Skin, Dpi); fill = coat.Fill; bottom = coat.Bottom; lines = coat.Lines; edge = coat.Edge;
     }
     private static LinearGradientBrush Fade(Color c, double a, Point p, Point q, bool both) { var g = new LinearGradientBrush { StartPoint = p, EndPoint = q }; Color K(double v) => Color.FromArgb((byte)(255 * Math.Clamp(v, 0, 1)), c.R, c.G, c.B); if (both) { g.GradientStops.Add(new(K(0), 0)); g.GradientStops.Add(new(K(a), .5)); g.GradientStops.Add(new(K(0), 1)); } else { g.GradientStops.Add(new(K(a), 0)); g.GradientStops.Add(new(K(a * .16), 1)); } g.Freeze(); return g; }
     protected override void OnRender(DrawingContext d)
@@ -108,7 +106,7 @@ internal abstract class Pane : FrameworkElement, IDesk
         if (!s.Contrast)
         {
             if (s.Glassy) { d.DrawRoundedRectangle(bottom, null, body, Corner, Corner); d.DrawRoundedRectangle(lines, null, body, Corner, Corner); } else s.Cloth(d, body, Corner); if (over > 0 || pulse > 0) d.DrawRoundedRectangle(null, Skin.Line(s.Accent, 1.2, Math.Clamp(.42 * over + .8 * pulse, 0, 1)), body, Corner, Corner); if (s.Glassy) d.DrawLine(Skin.Line(Colors.White, 1, .20), new(c.X + Corner, c.Y + 1.5), new(c.Right - Corner, c.Y + 1.5));
-            if (sweep < 1) { double y = c.Bottom + 14 - (c.Height + 28) * sweep; d.PushClip(new RectangleGeometry(body, Corner, Corner)); d.DrawRectangle(Fade(s.Accent, .26 * Math.Sin(sweep * Math.PI), new(0, 0), new(0, 1), true), null, new(c.X, y - 14, c.Width, 28)); d.Pop(); }
+            Coat.Sweep(d, s, body, Corner, sweep);
         }
         d.DrawRoundedRectangle(null, edge, body, Corner, Corner); d.PushTransform(new TranslateTransform(goal.X - origin.X, goal.Y - origin.Y)); Face(d); d.Pop(); if (hum < 1) d.Pop(); if (part) d.Pop();
         if (part) { d.DrawRectangle(Fade(s.Accent, .55, new(0, 1), new(0, 0), false), null, new(c.X + 2, cut, c.Width - 4, Math.Min(12, c.Bottom - cut))); d.DrawRectangle(Fade(Skin.Mix(s.Accent, Colors.White, .5), 1, new(0, 0), new(1, 0), true), null, new(c.X - 6, cut - 1, c.Width + 12, 2)); }
@@ -177,7 +175,7 @@ internal abstract class Pane : FrameworkElement, IDesk
     private void Window(bool active)
     {
         var p = new HwndSourceParameters(AutomationProperties.GetName(this)) { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 | (OnTop ? 8 : 0), PositionX = (int)Math.Round(origin.X * Dpi), PositionY = (int)Math.Round(origin.Y * Dpi), Width = (int)Math.Round(Width * Dpi), Height = (int)Math.Round(Height * Dpi), UsesPerPixelOpacity = true, TreatAncestorsAsNonClientArea = false };
-        source = new HwndSource(p) { SizeToContent = SizeToContent.Manual }; source.CompositionTarget!.BackgroundColor = Colors.Transparent; source.RootVisual = this; source.AddHook(Hook); source.DpiChanged += (_, e) => { e.Handled = true; reborn = true; if (!held) Dispatcher.BeginInvoke(Settle); }; Level(); ShowWindow(source.Handle, 4); if (active) Activate();
+        if (active) Sounds.Touch("page", .3f); else Sounds.Play("page", 0, .3f); source = new HwndSource(p) { SizeToContent = SizeToContent.Manual }; source.CompositionTarget!.BackgroundColor = Colors.Transparent; source.RootVisual = this; source.AddHook(Hook); source.DpiChanged += (_, e) => { e.Handled = true; reborn = true; if (!held) Dispatcher.BeginInvoke(Settle); }; Level(); ShowWindow(source.Handle, 4); if (active) Activate();
     }
     public void Activate() { if (source is null) return; LayeredWindow.SetForegroundWindow(source.Handle); Keyboard.Focus(First ?? (IInputElement)this); } protected virtual Part? First => null;
     /// <summary>Above all windows, or below all of them.</summary>

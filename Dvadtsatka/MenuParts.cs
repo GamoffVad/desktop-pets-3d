@@ -13,14 +13,22 @@ internal sealed record Skin(Color Panel, Color Edge, Color Card, Color Hover, Co
 {
     /// <summary>The dress of a series from a file; null: the robots.</summary>
     public Look? Look { get; init; } public double Bend => Contrast ? 1 : Look?.Round ?? 1; public bool Glassy => Look is null || Look.Cloth == Dvadtsatka.Look.Of.Glass;
+    /// <summary>Is the thing made of light on glass? Not in high contrast and not in a series with its own cloth.</summary>
+    public bool Holo => !Contrast && Glassy; private static LinearGradientBrush Down(Color a, Color b) { var g = new LinearGradientBrush(a, b, 90); g.Freeze(); return g; } private static Color A(Color c, double a) => Color.FromArgb((byte)(255 * Math.Clamp(a, 0, 1)), c.R, c.G, c.B);
+    /// <summary>A button of the hologram: hardly any body, a thin edge that is brighter above, and a soft light round it when the mouse is near. lit: chosen or the main one.</summary>
+    public void Light(DrawingContext d, Rect r, double round, double lit, double hover, double k = 1)
+    {
+        if (k <= .004 || r.Width < 3 || r.Height < 3) return; var pale = Mix(Accent, Colors.White, .5); double glow = .13 * hover + .10 * lit; if (glow > .01) for (int i = 3; i >= 1; i--) { var q = r; q.Inflate(i * 1.1 - .5, i * 1.1 - .5); d.DrawRoundedRectangle(null, Line(Accent, 1.5, k * glow * (4 - i) / 3), q, round + i, round + i); }
+        var b = new Rect(r.X + .5, r.Y + .5, r.Width - 1, r.Height - 1); d.DrawRoundedRectangle(Down(A(Accent, k * (.085 + .10 * hover + .20 * lit)), A(Accent, k * (.035 + .08 * hover + .30 * lit))), new Pen(Down(A(pale, k * (.36 + .34 * hover + .42 * lit)), A(Accent, k * (.15 + .34 * hover + .55 * lit))), 1 + .2 * lit), b, round, round);
+        if (r.Width > 2 * round + 4) d.DrawLine(Line(Colors.White, 1, k * (.07 + .16 * hover + .20 * lit)), new(r.X + round, r.Y + 1.5), new(r.Right - round, r.Y + 1.5));
+    }
     private static Color C(uint x) => Color.FromRgb((byte)(x >> 16), (byte)(x >> 8), (byte)x);
     public static Skin For(string kind, bool light, bool contrast, bool motion)
     {
         if (contrast) return new(SystemColors.WindowColor, SystemColors.WindowTextColor, SystemColors.WindowColor, SystemColors.WindowColor, SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.HighlightColor, SystemColors.HighlightTextColor, true, motion);
         if (Pack.Find(kind) is { } guest) { var s = guest.Pack.Look.Menu(light, motion); return guest.Accent is { } own && Look.Clear(own, s.Panel) >= 3 && Look.Clear(own, s.Card) >= 3 ? s with { Accent = own, OnAccent = Look.Clear(own, Colors.White) >= 4.5 ? Colors.White : Colors.Black } : s; }
-        var (dark, day) = kind switch { "navigator" => (0xFFB05Cu, 0xA4500Eu), "rover" => (0x86E3A6u, 0x1D7443u), _ => (0x4CD2FAu, 0x08718Fu) };
-        return light ? new(C(0xF6F3EE), C(0xD9D3C8), C(0xFFFFFF), C(0xE9E4DB), C(0x1B2126), C(0x59636C), C(0xBDB6AA), C(0xB4341F), C(day), C(0xFFFFFF), false, motion)
-                     : new(C(0x15191D), C(0x323B43), C(0x20262C), C(0x2D363E), C(0xF3F0EA), C(0xA9B3BB), C(0x47525C), C(0xFF8570), C(dark), C(0x0B1B21), false, motion);
+        uint dark = kind switch { "navigator" => 0xFFB05Cu, "rover" => 0x86E3A6u, _ => 0x4CD2FAu };
+        return new(C(0x17222D), C(0x9FC4DC), C(0x263541), C(0x344753), C(0xF3F6F8), C(0xA7B6C2), C(0x4A5C69), C(0xFF8570), C(dark), C(0x0C1A21), false, motion); // the glass of the notes, lit by the pet; the same by day and by night
     }
     /// <summary>The colours of a note: dark glass, the light in it has the colour of the note.</summary>
     public static Skin Glass(Glow g, bool contrast, bool motion) => contrast ? For("", false, true, motion) : Look.Now is { } own ? own.Sheet(g, motion) : new(C(0x17222D), C(0x9FC4DC), C(0x263541), C(0x344753), C(0xF3F6F8), C(0xA7B6C2), C(0x4A5C69), C(0xFF8570), C(g switch { Glow.Mint => 0x86E3A6u, Glow.Amber => 0xFFB95Eu, Glow.Rose => 0xFF93AAu, Glow.Violet => 0xBCA6FFu, Glow.White => 0xE6EDF2u, _ => 0x5CD8FAu }), C(0x0C1A21), false, motion);
@@ -41,6 +49,23 @@ internal sealed record Skin(Color Panel, Color Edge, Color Card, Color Hover, Co
     public static Color Mix(Color a, Color b, double t) => Color.FromArgb((byte)(a.A + (b.A - a.A) * t), (byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
     public static Brush Fill(Color c, double alpha = 1) { var b = new SolidColorBrush(Color.FromArgb((byte)(c.A * Math.Clamp(alpha, 0, 1)), c.R, c.G, c.B)); b.Freeze(); return b; }
     public static Pen Line(Color c, double w, double alpha = 1) { var p = new Pen(Fill(c, alpha), w) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }; p.Freeze(); return p; }
+}
+
+/// <summary>The body of a pane of glass: smoke, a light from below, fine lines of the picture and an edge. The notes and the menu wear the same.</summary>
+internal sealed class Coat
+{
+    public readonly Brush Fill; public readonly Brush? Bottom, Lines; public readonly Pen Edge; private static Color A(Color c, double a) => Color.FromArgb((byte)(255 * a), c.R, c.G, c.B);
+    public Coat(Skin s, double dpi)
+    {
+        LinearGradientBrush Down(Color a, Color b) { var g = new LinearGradientBrush(a, b, 90); g.Freeze(); return g; } if (s.Contrast) { Fill = Skin.Fill(s.Panel); Edge = Skin.Line(s.Edge, 2); return; } if (!s.Glassy) { Fill = Skin.Fill(s.Panel, .985); Edge = Skin.Line(Skin.Mix(s.Edge, s.Accent, .35), 1.2); return; }
+        Fill = s.Look is not null ? Down(A(Skin.Mix(s.Panel, Colors.White, .06), .93), A(s.Panel, .96)) : Down(A(Skin.Mix(Color.FromRgb(0x22, 0x32, 0x40), s.Accent, .05), .90), A(Color.FromRgb(0x12, 0x1B, 0x24), .93)); var r = new RadialGradientBrush(A(s.Accent, .17), A(s.Accent, 0)) { Center = new(.5, 1.05), GradientOrigin = new(.5, 1.05), RadiusX = .75, RadiusY = .8 }; r.Freeze(); Bottom = r; Edge = new Pen(Down(A(Skin.Mix(s.Accent, Colors.White, .55), .62), A(s.Accent, .30)), 1); Edge.Freeze();
+        double u = 1 / dpi; int step = Math.Max(3, (int)Math.Round(2.6 * dpi)); var t = new DrawingBrush(new GeometryDrawing(Skin.Fill(Skin.Mix(s.Accent, Colors.White, .4), .055), null, new RectangleGeometry(new(0, 0, 8 * u, u)))) { TileMode = TileMode.Tile, ViewportUnits = BrushMappingMode.Absolute, Viewport = new(0, 0, 8 * u, step * u), ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new(0, 0, 8 * u, step * u), Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }; t.Freeze(); Lines = t;
+    }
+    /// <summary>A band of light that runs once over the glass from below. at: 0..1.</summary>
+    public static void Sweep(DrawingContext d, Skin s, Rect body, double round, double at)
+    {
+        if (at >= 1 || s.Contrast) return; double y = body.Bottom + 14 - (body.Height + 28) * at; var g = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) }; foreach (var (a, p) in new[] { (0.0, 0.0), (.26 * Math.Sin(at * Math.PI), .5), (0, 1) }) g.GradientStops.Add(new(A(s.Accent, a), p)); g.Freeze(); d.PushClip(new RectangleGeometry(body, round, round)); d.DrawRectangle(g, null, new(body.X, y - 14, body.Width, 28)); d.Pop();
+    }
 }
 
 /// <summary>Signs of the menu, drawn for it on a 24 by 24 grid.</summary>
@@ -70,20 +95,20 @@ internal interface IDesk { Skin Skin { get; } /* the last thing used was the key
 /// <summary>One thing in the menu that can be pressed. Everything is painted here; hovering, pressing and focus are numbers that run to their goal.</summary>
 internal abstract class Part : FrameworkElement
 {
-    protected readonly IDesk M; public string Title; public Action? Do; protected double Hover, Down, Ring; protected bool Held; protected virtual double Round => 12;
+    protected readonly IDesk M; public string Title; public Action? Do; protected double Hover, Down, Ring; protected bool Held; protected virtual double Round => 9;
     protected Part(IDesk m, string title) { M = m; Title = title; Focusable = true; FocusVisualStyle = null; AutomationProperties.SetName(this, title); }
     protected Skin S => M.Skin; protected Rect All => new(0, 0, ActualWidth, ActualHeight);
 
     protected bool Go(ref double x, double to, double speed, double dt) { if (x == to) return false; if (!S.Motion) x = to; else { x += (to - x) * (1 - Math.Exp(-dt * speed)); if (Math.Abs(to - x) < .004) x = to; } return true; }
     /// <summary>One frame. True while something still moves.</summary>
     public virtual bool Tick(double dt) { bool m = Go(ref Hover, IsMouseOver && !M.Keys || IsKeyboardFocused && M.Keys ? 1 : 0, 18, dt) | Go(ref Down, Held && IsMouseOver ? 1 : 0, 30, dt) | Go(ref Ring, IsKeyboardFocused && M.Keys ? 1 : 0, 24, dt); if (m) InvalidateVisual(); return m; }
-    public virtual bool Key(Key k) { if (k is not (System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space)) return false; Down = 1; Press(); return true; }
+    public virtual bool Key(Key k) { if (k is not (System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space)) return false; Down = 1; Sounds.Touch("tick", .2f, 1.15f); Press(); return true; }
     public virtual void Press() { Do?.Invoke(); M.Stir(true); }
 
     protected override HitTestResult? HitTestCore(PointHitTestParameters p) => All.Contains(p.HitPoint) ? new PointHitTestResult(this, p.HitPoint) : null;
     protected override void OnMouseEnter(MouseEventArgs e) => M.Stir(); protected override void OnMouseLeave(MouseEventArgs e) => M.Stir();
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { Held = true; Keyboard.Focus(this); CaptureMouse(); M.Stir(); e.Handled = true; }
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { bool was = Held; Held = false; ReleaseMouseCapture(); if (was && All.Contains(e.GetPosition(this))) Press(); M.Stir(); e.Handled = true; }
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { bool was = Held; Held = false; ReleaseMouseCapture(); if (was && All.Contains(e.GetPosition(this))) { Sounds.Touch("tick", .2f, 1.15f); Press(); } M.Stir(); e.Handled = true; }
     protected override void OnLostMouseCapture(MouseEventArgs e) { Held = false; M.Stir(); }
     protected override void OnIsKeyboardFocusedChanged(DependencyPropertyChangedEventArgs e) => M.Stir();
 
@@ -94,7 +119,7 @@ internal abstract class Part : FrameworkElement
     }
     protected abstract void Paint(DrawingContext d);
     /// <summary>The plate under a thing: from "at rest" to "under the mouse".</summary>
-    protected void Plate(DrawingContext d, Color rest, double restAlpha = 1) { var c = Skin.Mix(Color.FromArgb((byte)(255 * restAlpha), rest.R, rest.G, rest.B), restAlpha == 0 ? S.Card : S.Hover, Hover); if (restAlpha == 0) c.A = (byte)(255 * Hover); d.DrawRoundedRectangle(Skin.Fill(c), S.Contrast ? Skin.Line(S.Ink, 1 + Hover) : null, S.Contrast ? new(1, 1, ActualWidth - 2, ActualHeight - 2) : All, Round, Round); }
+    protected void Plate(DrawingContext d, Color rest, double restAlpha = 1, double lit = 0) { if (S.Holo) { S.Light(d, All, Round, lit, Hover, restAlpha == 0 ? Math.Max(Hover, lit) : 1); return; } var c = Skin.Mix(Color.FromArgb((byte)(255 * restAlpha), rest.R, rest.G, rest.B), restAlpha == 0 ? S.Card : S.Hover, Hover); if (restAlpha == 0) c.A = (byte)(255 * Hover); d.DrawRoundedRectangle(Skin.Fill(c), S.Contrast ? Skin.Line(S.Ink, 1 + Hover) : null, S.Contrast ? new(1, 1, ActualWidth - 2, ActualHeight - 2) : All, Round, Round); }
     protected void Sign(DrawingContext d, Geometry g, double x, double y, double size, Color c, double w = 1.7) { d.PushTransform(new MatrixTransform(size / 24, 0, 0, size / 24, x, y)); d.DrawGeometry(null, Skin.Line(c, w * 24 / size), g); d.Pop(); }
 
     // for a screen reader and for the tests: the same things as with the mouse
@@ -117,9 +142,9 @@ internal sealed class FaceTile(IDesk m, string title, ImageSource? face, Func<bo
     public override bool Tick(double dt) { bool b = Go(ref on, chosen() ? 1 : 0, 14, dt); if (b) InvalidateVisual(); return base.Tick(dt) | b; }
     protected override void Paint(DrawingContext d)
     {
-        double o = on, s = 58 + 4 * Hover, w = ActualWidth; Plate(d, S.Card); if (o > .01) d.DrawRoundedRectangle(Skin.Fill(S.Accent, S.Contrast ? 0 : .16 * o), Skin.Line(S.Accent, 2, o), new(1, 1, w - 2, ActualHeight - 2), Round - 1, Round - 1);
-        if (face is not null) { d.PushOpacity(.62 + .38 * Math.Max(o, Hover)); d.DrawImage(face, new((w - s) / 2, 34 - s / 2, s, s)); d.Pop(); }
-        var t = M.Text(Title, 12.5, o > .5, Skin.Mix(S.Soft, S.Ink, Math.Max(o, Hover)), w - 6); d.DrawText(t, new((w - t.Width) / 2, ActualHeight - 9 - t.Height));
+        double o = on, s = 46 + 4 * Hover, w = ActualWidth; Plate(d, S.Card, 1, o); if (o > .01 && !S.Holo) d.DrawRoundedRectangle(Skin.Fill(S.Accent, S.Contrast ? 0 : .16 * o), Skin.Line(S.Accent, 2, o), new(1, 1, w - 2, ActualHeight - 2), Round - 1, Round - 1);
+        if (face is not null) { d.PushOpacity(.62 + .38 * Math.Max(o, Hover)); d.DrawImage(face, new((w - s) / 2, 28 - s / 2, s, s)); d.Pop(); }
+        var t = M.Text(Title, 11.5, o > .5, Skin.Mix(S.Soft, S.Ink, Math.Max(o, Hover)), w - 6); d.DrawText(t, new((w - t.Width) / 2, ActualHeight - 6 - t.Height));
     }
 }
 
@@ -129,32 +154,46 @@ internal sealed class ActButton(IDesk m, string title, Geometry sign, bool main 
     protected override void Paint(DrawingContext d)
     {
         double h = ActualHeight, w = ActualWidth; Color ink = S.Ink;
-        if (main) { d.DrawRoundedRectangle(Skin.Fill(Skin.Mix(S.Accent, S.Contrast ? S.Accent : Colors.White, .18 * Hover)), S.Contrast ? Skin.Line(S.Ink, 1 + Hover) : null, All, Round, Round); ink = S.OnAccent; }
+        if (S.Holo) { Plate(d, S.Card, quiet ? 0 : 1, main ? 1 : 0); if (quiet) ink = Skin.Mix(S.Soft, danger ? S.Danger : S.Ink, Hover); }
+        else if (main) { d.DrawRoundedRectangle(Skin.Fill(Skin.Mix(S.Accent, S.Contrast ? S.Accent : Colors.White, .18 * Hover)), S.Contrast ? Skin.Line(S.Ink, 1 + Hover) : null, All, Round, Round); ink = S.OnAccent; }
         else { Plate(d, S.Card, quiet ? 0 : 1); if (quiet) ink = Skin.Mix(S.Soft, danger ? S.Danger : S.Ink, Hover); }
-        double size = quiet || slim ? 18 : 22, gap = slim ? 7 : 9; var t = M.Text(Title, 14, !quiet, ink, w - size - (slim ? 20 : 30)); double x = (w - size - gap - t.Width) / 2; Sign(d, sign, x, (h - size) / 2, size, ink); d.DrawText(t, new(x + size + gap, (h - t.Height) / 2));
+        double size = quiet || slim ? 15 : 17, gap = 6; var t = M.Text(Title, 13, main, ink, w - size - 16); double x = (w - size - gap - t.Width) / 2; Sign(d, sign, x, (h - size) / 2, size, ink); d.DrawText(t, new(x + size + gap, (h - t.Height) / 2));
     }
 }
 
 /// <summary>The size of the pet. It grows and shrinks beside the menu while the knob is pulled.</summary>
 internal sealed class SizeBar : Part, IRangeValueProvider
 {
-    public const double Min = 160, Max = 640; private static readonly double[] Marks = [200, 300, 420, 600]; private readonly Func<double> get; private readonly Action<double> set; private double shown = -1;
-    public SizeBar(IDesk m, Func<double> get, Action<double> set) : base(m, "Размер") { this.get = get; this.set = set; }
+    private readonly double Min, Max, jump; private readonly double[] Marks; private readonly Func<double, string> words; /* greyed when it does nothing */ public Func<bool>? Alive { get; init; } private readonly Func<double> get; private readonly Action<double> set; private double shown = -1;
+    public SizeBar(IDesk m, Func<double> get, Action<double> set, string title = "Размер", double min = 160, double max = 640, double[]? marks = null, double step = 20, Func<double, string>? say = null) : base(m, title) { this.get = get; this.set = set; Min = min; Max = max; Marks = marks ?? [200, 300, 420, 600]; jump = step; words = say ?? (v => $"{Math.Round(v / 3):0} %"); }
     protected override AutomationControlType Kind => AutomationControlType.Slider; protected override IRangeValueProvider Range => this;
-    private double Left => 18; private double Wide => ActualWidth - 36;
-    private void At(Point p) { double v = Min + Math.Clamp((p.X - Left) / Wide, 0, 1) * (Max - Min); foreach (double k in Marks) if (Math.Abs(v - k) < 11) v = k; Put(Math.Round(v / 5) * 5); }
+    private double Left => 14; private double Wide => ActualWidth - 28;
+    private void At(Point p) { double v = Min + Math.Clamp((p.X - Left) / Wide, 0, 1) * (Max - Min); foreach (double k in Marks) if (Math.Abs(v - k) < (Max - Min) * .023) v = k; Put(Math.Round(v / 5) * 5); }
     private void Put(double v) { v = Math.Clamp(v, Min, Max); if (v != get()) set(v); M.Stir(); }
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { base.OnMouseLeftButtonDown(e); At(e.GetPosition(this)); } protected override void OnMouseMove(MouseEventArgs e) { if (Held) At(e.GetPosition(this)); }
-    protected override void OnMouseWheel(MouseWheelEventArgs e) { Put(get() + Math.Sign(e.Delta) * 20); e.Handled = true; } public override void Press() { }
-    public override bool Key(Key k) { double s = k switch { System.Windows.Input.Key.Right => 20, System.Windows.Input.Key.Left => -20, System.Windows.Input.Key.PageUp => 100, System.Windows.Input.Key.PageDown => -100, _ => 0 }; if (s == 0) return false; Put(get() + s); return true; }
+    protected override void OnMouseWheel(MouseWheelEventArgs e) { Put(get() + Math.Sign(e.Delta) * jump); e.Handled = true; } public override void Press() { }
+    public override bool Key(Key k) { double s = k switch { System.Windows.Input.Key.Right => jump, System.Windows.Input.Key.Left => -jump, System.Windows.Input.Key.PageUp => jump * 5, System.Windows.Input.Key.PageDown => -jump * 5, _ => 0 }; if (s == 0) return false; Put(get() + s); return true; }
     public override bool Tick(double dt) { if (shown < 0) shown = get(); bool b = Go(ref shown, get(), Held ? 40 : 16, dt); if (b) InvalidateVisual(); return base.Tick(dt) | b; }
     protected override void Paint(DrawingContext d)
     {
-        Plate(d, S.Card); double v = shown < 0 ? get() : shown, y = ActualHeight - 21, x = Left + (v - Min) / (Max - Min) * Wide; var t = M.Text(Title, 14, true, S.Ink); d.DrawText(t, new(Left - 2, 10)); var n = M.Text($"{Math.Round(get() / 3):0} %", 14, false, Skin.Mix(S.Soft, S.Ink, Math.Max(Hover, Held ? 1 : 0))); d.DrawText(n, new(ActualWidth - Left + 2 - n.Width, 10));
-        d.DrawLine(Skin.Line(S.Track, 4), new(Left, y), new(Left + Wide, y)); d.DrawLine(Skin.Line(S.Accent, 4), new(Left, y), new(x, y)); foreach (double k in Marks) { double mx = Left + (k - Min) / (Max - Min) * Wide; if (Math.Abs(mx - x) > 12) d.DrawEllipse(Skin.Fill(k < v ? S.OnAccent : S.Ink, k < v ? .8 : .45), null, new(mx, y), 1.5, 1.5); }
-        double r = 9 + 1.5 * Math.Max(Hover, Held ? 1 : 0); d.DrawEllipse(Skin.Fill(S.Ink), S.Contrast ? Skin.Line(S.Panel, 2) : null, new(x, y), r, r); d.DrawEllipse(Skin.Fill(S.Accent), null, new(x, y), r - 4, r - 4);
+        Plate(d, S.Card); bool dim = Alive?.Invoke() == false; if (dim) d.PushOpacity(.45); double v = shown < 0 ? get() : shown, y = ActualHeight - 14, x = Left + (v - Min) / (Max - Min) * Wide; var t = M.Text(Title, 13, false, S.Ink); d.DrawText(t, new(Left - 2, 5)); var n = M.Text(words(get()), 13, false, Skin.Mix(S.Soft, S.Ink, Math.Max(Hover, Held ? 1 : 0))); d.DrawText(n, new(ActualWidth - Left + 2 - n.Width, 5));
+        d.DrawLine(Skin.Line(S.Holo ? S.Accent : S.Track, 3, S.Holo ? .22 : 1), new(Left, y), new(Left + Wide, y)); if (S.Holo) d.DrawLine(Skin.Line(S.Accent, 7, .20), new(Left, y), new(x, y)); d.DrawLine(Skin.Line(S.Accent, 3), new(Left, y), new(x, y)); foreach (double k in Marks) { double mx = Left + (k - Min) / (Max - Min) * Wide; if (Math.Abs(mx - x) > 12) d.DrawEllipse(Skin.Fill(k < v ? S.OnAccent : S.Ink, k < v ? .8 : .45), null, new(mx, y), 1.5, 1.5); }
+        double r = 6.5 + 1.3 * Math.Max(Hover, Held ? 1 : 0); d.DrawEllipse(Skin.Fill(S.Ink), S.Contrast ? Skin.Line(S.Panel, 2) : null, new(x, y), r, r); d.DrawEllipse(Skin.Fill(S.Accent), null, new(x, y), r - 3, r - 3); if (dim) d.Pop();
     }
-    public void SetValue(double v) => Dispatcher.BeginInvoke(() => Put(v)); public double Value => get(); public bool IsReadOnly => false; public double Maximum => Max; public double Minimum => Min; public double LargeChange => 100; public double SmallChange => 20;
+    public void SetValue(double v) => Dispatcher.BeginInvoke(() => Put(v)); public double Value => get(); public bool IsReadOnly => false; public double Maximum => Max; public double Minimum => Min; public double LargeChange => jump * 5; public double SmallChange => jump;
+}
+
+/// <summary>How much it snows between the scenes.</summary>
+internal sealed class SnowTile(IDesk m, string title, int much, Func<bool> chosen, Action take) : Part(m, title)
+{
+    private double on = chosen() ? 1 : 0; protected override bool? Is => chosen(); protected override AutomationControlType Kind => AutomationControlType.RadioButton; protected internal override string Spoken => "Снег: " + Title.ToLower(); public override void Press() { take(); base.Press(); M.Stir(true); }
+    public override bool Tick(double dt) { bool b = Go(ref on, chosen() ? 1 : 0, 14, dt); if (b) InvalidateVisual(); return base.Tick(dt) | b; }
+    protected override void Paint(DrawingContext d)
+    {
+        double w = ActualWidth, h = ActualHeight; Plate(d, S.Card, 1, on); if (on > .01 && !S.Holo) d.DrawRoundedRectangle(Skin.Fill(S.Accent, S.Contrast ? 0 : .14 * on), Skin.Line(S.Accent, 2, on), new(1, 1, w - 2, h - 2), Round - 1, Round - 1); var c = Skin.Mix(S.Soft, S.Contrast ? S.Ink : S.Accent, Math.Max(on, Hover * .5));
+        void Flake(double x, double y, double r, double a) { var p = Skin.Line(c, r > 6 ? 1.5 : 1.2, a); for (int i = 0; i < 6; i++) { var v = new Vector(Math.Cos(i * Math.PI / 3 + .52), Math.Sin(i * Math.PI / 3 + .52)); var o = new Point(x, y); d.DrawLine(p, o, o + v * r); if (r > 5) foreach (int g in new[] { -1, 1 }) { double b = i * Math.PI / 3 + .52 + g * .9; d.DrawLine(p, o + v * r * .55, o + v * r * .55 + new Vector(Math.Cos(b), Math.Sin(b)) * r * .34); } } }
+        double x0 = w / 2, y0 = 21; if (much == 0) { Flake(x0, y0, 9, .55); d.DrawLine(Skin.Line(c, 1.7), new(x0 - 9, y0 + 9), new(x0 + 9, y0 - 9)); } else if (much == 1) Flake(x0, y0, 10, 1); else { Flake(x0, y0 + 1, 9, 1); Flake(x0 - 19, y0 - 4, 5.5, .9); Flake(x0 + 19, y0 + 4, 5.5, .9); Flake(x0 - 15, y0 + 9, 3.5, .7); Flake(x0 + 15, y0 - 9, 3.5, .7); } var t = M.Text(Title, 12, false, S.Ink, w - 8); d.DrawText(t, new((w - t.Width) / 2, h - t.Height - 5));
+    }
 }
 
 /// <summary>A row that leads to another page; small pictures show what is there.</summary>
@@ -162,16 +201,16 @@ internal sealed class LinkRow(IDesk m, string title, string? note, Func<IReadOnl
 {
     protected override void Paint(DrawingContext d)
     {
-        double h = ActualHeight, w = ActualWidth; Plate(d, S.Card); var t = M.Text(Title, 14, true, S.Ink); d.DrawText(t, new(16, (h - t.Height) / 2)); double x = w - 34 + 3 * Hover; Sign(d, Signs.Next, x, h / 2 - 9, 18, Skin.Mix(S.Soft, S.Ink, Hover)); x -= 8 + 3 * Hover;
-        if (pictures is not null) foreach (var p in pictures().Reverse()) { x -= 30; d.DrawImage(p, new(x, h / 2 - 17, 34, 34)); }
-        else if (note is not null) { var n = M.Text(note, 13, false, S.Soft); d.DrawText(n, new(x - n.Width, (h - n.Height) / 2)); }
+        double h = ActualHeight, w = ActualWidth; Plate(d, S.Card); var t = M.Text(Title, 13, false, S.Ink); d.DrawText(t, new(11, (h - t.Height) / 2)); double x = w - 23 + 2 * Hover; Sign(d, Signs.Next, x, h / 2 - 7, 14, Skin.Mix(S.Soft, S.Ink, Hover)); x -= 5 + 2 * Hover;
+        if (pictures is not null) foreach (var p in pictures().Reverse()) { x -= 24; d.DrawImage(p, new(x, h / 2 - 14, 28, 28)); }
+        else if (note is not null) { var n = M.Text(note, 12, false, S.Soft); d.DrawText(n, new(x - n.Width, (h - n.Height) / 2)); }
     }
 }
 
 /// <summary>The upper line of an inner page: its name and the way back.</summary>
 internal sealed class BackRow(IDesk m, string title) : Part(m, "Назад")
 {
-    protected override void Paint(DrawingContext d) { double h = ActualHeight; Plate(d, S.Card, 0); Sign(d, Signs.Back, 8 - 2 * Hover, h / 2 - 10, 20, Skin.Mix(S.Soft, S.Ink, Hover), 1.9); var t = M.Text(title, 16, true, S.Ink); d.DrawText(t, new(36, (h - t.Height) / 2)); }
+    protected override void Paint(DrawingContext d) { double h = ActualHeight; Plate(d, S.Card, 0); Sign(d, Signs.Back, 8 - 2 * Hover, h / 2 - 8, 16, Skin.Mix(S.Soft, S.Ink, Hover), 1.8); var t = M.Text(title, 14.5, true, S.Ink); d.DrawText(t, new(30, (h - t.Height) / 2)); }
 }
 
 /// <summary>A shortcut: press the row, then the keys. Esc leaves it as it was, Backspace takes it away.</summary>
@@ -189,8 +228,8 @@ internal sealed class KeyRow(IDesk m, string title, Func<int> get, Action<int> s
     protected override void OnIsKeyboardFocusedChanged(DependencyPropertyChangedEventArgs e) { if (!IsKeyboardFocused) Stop(); base.OnIsKeyboardFocusedChanged(e); }
     protected override void Paint(DrawingContext d)
     {
-        double h = ActualHeight, w = ActualWidth; Plate(d, S.Card); bool busy = !Waiting && get() != 0 && taken(); string say = Waiting ? half.Length > 0 ? half : "Нажмите клавиши" : Say(get()); AutomationProperties.SetName(this, Title + ": " + say + (busy ? ", занято другой программой" : "")); var k = M.Text(say, 13, true, Waiting ? S.OnAccent : busy ? S.Danger : S.Ink, 176); double kw = k.Width + 20; d.DrawRoundedRectangle(Skin.Fill(Waiting ? S.Accent : S.Contrast ? S.Panel : S.Track, Waiting || S.Contrast ? 1 : .55), S.Contrast ? Skin.Line(S.Ink, 1) : null, new(w - kw - 10, h / 2 - 14, kw, 28), 9, 9); d.DrawText(k, new(w - kw, (h - k.Height) / 2));
-        var t = M.Text(Title, 14, true, S.Ink, w - kw - 34); if (!busy) { d.DrawText(t, new(16, (h - t.Height) / 2)); return; } var n = M.Text("Занято другой программой", 12, false, S.Danger, w - kw - 34); double top = (h - t.Height - n.Height) / 2; d.DrawText(t, new(16, top)); d.DrawText(n, new(16, top + t.Height));
+        double h = ActualHeight, w = ActualWidth; Plate(d, S.Card); bool busy = !Waiting && get() != 0 && taken(); string say = Waiting ? half.Length > 0 ? half : "Нажмите клавиши" : Say(get()); AutomationProperties.SetName(this, Title + ": " + say + (busy ? ", занято другой программой" : "")); var k = M.Text(say, 12, true, Waiting && !S.Holo ? S.OnAccent : busy ? S.Danger : S.Ink, 176); double kw = k.Width + 16; if (S.Holo) S.Light(d, new(w - kw - 8, h / 2 - 11.5, kw, 23), 7, Waiting ? 1 : 0, 0); else d.DrawRoundedRectangle(Skin.Fill(Waiting ? S.Accent : S.Contrast ? S.Panel : S.Track, Waiting || S.Contrast ? 1 : .55), S.Contrast ? Skin.Line(S.Ink, 1) : null, new(w - kw - 8, h / 2 - 11.5, kw, 23), 7, 7); d.DrawText(k, new(w - kw, (h - k.Height) / 2));
+        var t = M.Text(Title, 13, false, S.Ink, w - kw - 26); if (!busy) { d.DrawText(t, new(11, (h - t.Height) / 2)); return; } var n = M.Text("Занято другой программой", 11, false, S.Danger, w - kw - 26); double top = (h - t.Height - n.Height) / 2; d.DrawText(t, new(11, top)); d.DrawText(n, new(11, top + t.Height));
     }
 }
 
@@ -206,7 +245,7 @@ internal sealed class SceneTile(IDesk m, string title, ImageSource? still, strin
     protected override void Paint(DrawingContext d)
     {
         double w = ActualWidth, k = 1 + .12 * Hover, sw = wide * k, sh = high * k; Plate(d, S.Card); var r = new Rect((w - sw) / 2, 3 + high / 2 - sh / 2, sw, sh); var film2 = frames is not null && shown >= 0 ? frames[shown] : null; if (still is not null && (film2 is null || mix < 1)) d.DrawImage(still, r); if (film2 is not null) { d.PushOpacity(mix); d.DrawImage(film2, r); d.Pop(); }
-        var t = M.Text(Title, 12, false, Skin.Mix(S.Soft, S.Ink, Hover), w - 2); d.DrawText(t, new((w - t.Width) / 2, ActualHeight - 6 - t.Height));
+        var t = M.Text(Title, 11, false, Skin.Mix(S.Soft, S.Ink, Hover), w - 2); d.DrawText(t, new((w - t.Width) / 2, ActualHeight - 4 - t.Height));
     }
 }
 
@@ -218,12 +257,13 @@ internal sealed class EyeSwitch(IDesk m, string title, string help, Func<bool> g
     public override bool Tick(double dt) { bool b = Go(ref on, get() ? 1 : 0, 15, dt); if (b) InvalidateVisual(); return base.Tick(dt) | b; }
     protected override void Paint(DrawingContext d)
     {
-        double o = on, h = ActualHeight, w = ActualWidth; Plate(d, S.Card); var t = M.Text(Title, 14, true, S.Ink, w - 88); var n = M.Text(help, 12.5, false, S.Soft, w - 88); double top = (h - t.Height - n.Height - 1) / 2; d.DrawText(t, new(16, top)); d.DrawText(n, new(16, top + t.Height + 1)); Eye(d, w - 60, h / 2 - 12, o);
+        double o = on, h = ActualHeight, w = ActualWidth; Plate(d, S.Card); var t = M.Text(Title, 13, false, S.Ink, w - 64); var n = M.Text(help, 11, false, S.Soft, w - 64); double top = (h - t.Height - n.Height) / 2; d.DrawText(t, new(11, top)); d.DrawText(n, new(11, top + t.Height)); Eye(d, w - 45, h / 2 - 9.5, o);
     }
+    public const double Small = .8; /* the eye is drawn on 44 by 24 */
     internal static void EyeAt(DrawingContext d, Skin s, double x, double y, double o)
     {
-        d.DrawRoundedRectangle(Skin.Fill(Skin.Mix(s.Contrast ? s.Panel : s.Track, s.Accent, o)), s.Contrast ? Skin.Line(s.Ink, 1.5) : null, new(x, y, 44, 24), 12, 12); double open = o < .5 ? 0 : (o - .5) * 2, blink = 1 - Math.Sin(Math.Clamp(o, 0, 1) * Math.PI);
-        d.DrawEllipse(Skin.Fill(Skin.Mix(s.Contrast ? s.Ink : s.Ink, s.OnAccent, o)), null, new(x + 13 + 18 * o, y + 12), 7.5, 1.4 + 6.1 * open * Math.Max(.3, blink));
+        d.PushTransform(new MatrixTransform(Small, 0, 0, Small, x * (1 - Small), y * (1 - Small))); if (s.Holo) s.Light(d, new(x, y, 44, 24), 12, o, 0); else d.DrawRoundedRectangle(Skin.Fill(Skin.Mix(s.Contrast ? s.Panel : s.Track, s.Accent, o)), s.Contrast ? Skin.Line(s.Ink, 1.5) : null, new(x, y, 44, 24), 12, 12); double open = o < .5 ? 0 : (o - .5) * 2, blink = 1 - Math.Sin(Math.Clamp(o, 0, 1) * Math.PI);
+        var eye = new Point(x + 13 + 18 * o, y + 12); double tall = 1.4 + 6.1 * open * Math.Max(.3, blink); if (s.Holo) { d.DrawEllipse(Skin.Fill(s.Accent, .35 * o), null, eye, 10.5, tall + 3); d.DrawEllipse(Skin.Fill(Skin.Mix(s.Soft, Skin.Mix(s.Accent, Colors.White, .72), o)), null, eye, 7.5, tall); } else d.DrawEllipse(Skin.Fill(Skin.Mix(s.Ink, s.OnAccent, o)), null, eye, 7.5, tall); d.Pop();
     }
     private void Eye(DrawingContext d, double x, double y, double o) => EyeAt(d, S, x, y, o);
 }
@@ -231,14 +271,14 @@ internal sealed class EyeSwitch(IDesk m, string title, string help, Func<bool> g
 /// <summary>A pet that lives here or can be called.</summary>
 internal sealed class PetCard(IDesk m, string title, ImageSource? picture, Func<bool> get, Action<bool> set) : Part(m, title)
 {
-    private double on = get() ? 1 : 0; protected override bool? Is => get(); protected override AutomationControlType Kind => AutomationControlType.CheckBox; protected override double Round => 14;
+    private double on = get() ? 1 : 0; protected override bool? Is => get(); protected override AutomationControlType Kind => AutomationControlType.CheckBox; protected override double Round => 11;
     public override void Press() { set(!get()); base.Press(); }
     public override bool Tick(double dt) { bool b = Go(ref on, get() ? 1 : 0, 13, dt); if (b) InvalidateVisual(); return base.Tick(dt) | b; }
     protected override void Paint(DrawingContext d)
     {
-        bool slim = ActualWidth < 130 || M.Text(Title, 14, true, S.Ink).Width > ActualWidth - 74; double o = on, w = ActualWidth, h = ActualHeight, s = (slim ? 88 : 104) + 6 * Hover; Plate(d, S.Card); if (o > .01) d.DrawRoundedRectangle(Skin.Fill(S.Accent, S.Contrast ? 0 : .13 * o), Skin.Line(S.Accent, 2, o), new(1, 1, w - 2, h - 2), Round - 1, Round - 1);
-        if (picture is not null) { d.PushOpacity(.5 + .5 * Math.Max(o, Hover * .7)); d.DrawImage(picture, new((w - s) / 2, (slim ? 52 : 60) - s / 2, s, s)); d.Pop(); }
-        if (slim) { var c = M.Text(Title, 13.5, true, S.Ink, w - 8); d.DrawText(c, new((w - c.Width) / 2, 100)); EyeSwitch.EyeAt(d, S, (w - 44) / 2, h - 34, o); return; }
-        var t = M.Text(Title, 14, true, S.Ink, w - 74); d.DrawText(t, new(14, h - 13 - t.Height)); EyeSwitch.EyeAt(d, S, w - 56, h - 36, o);
+        bool slim = ActualWidth < 130 || M.Text(Title, 13, true, S.Ink).Width > ActualWidth - 60; double o = on, w = ActualWidth, h = ActualHeight, s = (slim ? 72 : 84) + 5 * Hover; Plate(d, S.Card, 1, .8 * o); if (o > .01 && !S.Holo) d.DrawRoundedRectangle(Skin.Fill(S.Accent, S.Contrast ? 0 : .13 * o), Skin.Line(S.Accent, 2, o), new(1, 1, w - 2, h - 2), Round - 1, Round - 1);
+        if (picture is not null) { d.PushOpacity(.5 + .5 * Math.Max(o, Hover * .7)); d.DrawImage(picture, new((w - s) / 2, (slim ? 41 : 48) - s / 2, s, s)); d.Pop(); }
+        if (slim) { var c = M.Text(Title, 12.5, true, S.Ink, w - 8); d.DrawText(c, new((w - c.Width) / 2, 79)); EyeSwitch.EyeAt(d, S, (w - 35.2) / 2, h - 26, o); return; }
+        var t = M.Text(Title, 13, true, S.Ink, w - 60); d.DrawText(t, new(11, h - 10 - t.Height)); EyeSwitch.EyeAt(d, S, w - 45, h - 28, o);
     }
 }

@@ -12,20 +12,20 @@ internal sealed partial class Brain : Mind
     public event Action<int>? Rolled;
     public override bool Lively => Dragged || scene is not null || leaving is not null || DieClock >= 0 || spin > 0 || busy > 0 || Velocity.Length() > 12 || Pose.Emote is not null || Pose.Sprites.Count > 0;
 
-    private Vector2 lastCursor, lookVel, eyeVel, sway, swayVel, lastVel, target, cursorNow; private bool hasTarget, free; private float still, blinkIn = 2, wanderIn = 14, moodLeft, stroke, strokeSign, spin, surpriseCool, flyFor, busy, K = 1, cap, zIn, shake, shakeSign; private float expBlink, expOpen, expHappy; private int strokes, shakes;
+    private Vector2 lastCursor, lookVel, eyeVel, sway, swayVel, lastVel, target, cursorNow; private bool hasTarget, free; private float still, blinkIn = 2, wanderIn = 14, moodLeft, stroke, strokeSign, spin, surpriseCool, flyFor, busy, K = 1, zIn, shake, shakeSign; private float expBlink, expOpen, expHappy; private int strokes, shakes;
     private float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
     private static float Smooth(float a, float b, float x) { x = Math.Clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }
     private static Vector2 Spring(Vector2 x, ref Vector2 v, Vector2 to, float dt, float w) { v += ((to - x) * w * w - 2 * .85f * w * v) * dt; return x + v * dt; }
     internal static readonly Dictionary<string, float> Lengths = new() { ["Bored"] = 4.2f, ["Happy"] = 3f, ["Idle"] = 4f, ["Roll"] = 1.8f, ["Sad"] = 3.8f };
 
-    public void Play(string clip) { Pose.Emote = clip; Pose.EmoteTime = 0; }
+    public void Play(string clip) { F.Chirp(clip switch { "Happy" => "happy", "Sad" => "sad", _ => "calm" }); Pose.Emote = clip; Pose.EmoteTime = 0; }
     public void Feel(Mood m, float seconds) { Mood = m; moodLeft = seconds; }
     public override void SetMood(Mood m) { UserMood = Mood = m; moodLeft = 0; Wake(); EndScene(); if (m == Mood.Happy) Play("Happy"); if (m == Mood.Sleepy) Play("Sad"); if (m == Mood.Bored) Play("Bored"); }
     public override void Wake() { still = 0; if (!Asleep) return; Asleep = false; Feel(Mood.Surprised, 1.4f); Sign(Sprite.Bang, 30, new(1.6f, 1.3f, .5f)); Begin(Scene.Stretch, 1.2f); }
     /// <summary>A click on the robot: a different answer each time.</summary>
     public override void Poke()
     {
-        bool was = Asleep; Wake(); if (was) return; EndScene(); Velocity += new Vector2(R(-60, 60), -220) * K;
+        bool was = Asleep; Wake(); if (was) return; EndScene(); F.Do("knock", .22f, 1.4f); Velocity += new Vector2(R(-60, 60), -220) * K;
         switch (rnd.Next(6))
         {
             case 0: spin = 360; Feel(Mood.Surprised, 1.2f); break;
@@ -36,7 +36,7 @@ internal sealed partial class Brain : Mind
             default: Feel(Mood.Happy, 2.8f); Play("Happy"); Hearts(3); break;
         }
     }
-    public void Roll() { if (DieClock >= 0) return; Wake(); EndScene(); DieClock = 0; DieValue = 0; Pose.DieAt = new(0, 0, 196); Play("Roll"); }
+    public void Roll() { if (DieClock >= 0) return; Wake(); EndScene(); DieClock = 0; DieValue = 0; F.Do("dice", .55f); Pose.DieAt = new(0, 0, 196); Play("Roll"); }
     public void FlyTo(Vector2 p, bool anywhere = false) { target = anywhere ? p : Clamp(p); hasTarget = true; flyFor = 0; }
     public override Vector2 Clamp(Vector2 p) { float w = 78 * Px, up = 72 * Px, down = 108 * Px; return new(Math.Clamp(p.X, Area.L + w, Math.Max(Area.L + w, Area.R - w)), Math.Clamp(p.Y, Area.T + up, Math.Max(Area.T + up, Area.B - down))); }
     public override void Main() => Roll(); public override void Come(Vector2 c) { FlyTo(Clear(Clamp(new(c.X - Size * .4f, c.Y)))); clumsy = false; } public override void Demo(string id) => Demo(Enum.Parse<Scene>(id)); public override string State => scene?.ToString() ?? (Asleep ? "asleep" : "idle"); public override Vector2 Half => new Vector2(66, 82) * Px;
@@ -47,13 +47,14 @@ internal sealed partial class Brain : Mind
 
     private void Emit(int cell, Vector3 p, Vector3 v, float size, float life, Vector3 colour, float pull = 0, float spin = 0, float turn = 0) { if (Pose.Sprites.Count < 48) Pose.Sprites.Add(new() { Cell = cell, P = p, V = v, Size = size, Life = life, Colour = colour, Pull = pull, Spin = spin, Turn = turn }); }
     private void Paper(Vector3 p, float size, float turn) => Pose.Sprites.Insert(0, new() { Cell = Sprite.Leaf, P = p, Size = size, Turn = turn, Age = 1, Life = 99, Colour = new(1.15f, 1.12f, 1.02f) }); /* for one step */
-    private void Sign(int cell, float size, Vector3 colour) => Emit(cell, new(44, -30, 172), new(4, 0, 9), size, 1.5f, colour);
-    private void Hearts(int n) { for (int i = 0; i < n; i++) Emit(Sprite.Heart, new(R(-45, 45), -40, R(140, 170)), new(R(-9, 9), 0, R(18, 32)), R(13, 22), R(1.1f, 1.9f), new(1.5f, .25f, .38f), 0, R(-.5f, .5f), R(-.3f, .3f)); }
-    private void Sparkles(Vector3 at, int n, float speed, Vector3 colour) { for (int i = 0; i < n; i++) { float a = R(0, 6.28f), life = R(.6f, 1.2f); var v = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * speed * R(.5f, 1); while (life > .2f && (MathF.Abs(at.X + v.X * life) > 165 || at.Z + (v.Z - 35 * life) * life < -75 || at.Z + v.Z * life > 285)) life *= .85f; /* they burn out before the border of the picture */ Emit(Sprite.Star, at, v, R(8, 17), life, colour, -70, R(-4, 4), a); } }
+    private readonly Foley F = new(1); private float spun;
+    private void Sign(int cell, float size, Vector3 colour) { if (cell == Sprite.Bang) F.Chirp("wow"); else if (cell == Sprite.Ask) F.Chirp("ask"); Emit(cell, new(44, -30, 172), new(4, 0, 9), size, 1.5f, colour); }
+    private void Hearts(int n) { F.Heart(); for (int i = 0; i < n; i++) Emit(Sprite.Heart, new(R(-45, 45), -40, R(140, 170)), new(R(-9, 9), 0, R(18, 32)), R(13, 22), R(1.1f, 1.9f), new(1.5f, .25f, .38f), 0, R(-.5f, .5f), R(-.3f, .3f)); }
+    private void Sparkles(Vector3 at, int n, float speed, Vector3 colour) { F.Spark(n); for (int i = 0; i < n; i++) { float a = R(0, 6.28f), life = R(.6f, 1.2f); var v = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * speed * R(.5f, 1); while (life > .2f && (MathF.Abs(at.X + v.X * life) > 165 || at.Z + (v.Z - 35 * life) * life < -75 || at.Z + v.Z * life > 285)) life *= .85f; /* they burn out before the border of the picture */ Emit(Sprite.Star, at, v, R(8, 17), life, colour, -70, R(-4, 4), a); } }
 
     public override void Step(float dt, Vector2 cursor)
     {
-        dt = Math.Min(dt, .05f); var p = Pose; p.Time += dt; K = Size / 480; float k = K; cursorNow = cursor; p.Extra.Clear(); p.Flip = default; p.EyeR = p.EyeL = 1; p.Tint = default; Array.Clear(p.Cuts); Array.Clear(p.Props); lookAt = null; edges[0] = edges[1] = null; gone = false; Social(dt);
+        dt = Math.Min(dt, .05f); var p = Pose; p.Time += dt; K = Size / 480; float k = K; cursorNow = cursor; p.Extra.Clear(); p.Flip = default; p.EyeR = p.EyeL = 1; p.Tint = default; p.Light = default; Array.Clear(p.Cuts); Array.Clear(p.Props); lookAt = null; edges[0] = edges[1] = null; gone = false; Social(dt);
         Vector2 cv = (cursor - lastCursor) / Math.Max(dt, .001f); if (lastCursor == default) cv = default; lastCursor = cursor; float cs = cv.Length(); if (still > 240 && cs > 3 && !Asleep) Begin(Scene.Wave); still = cs > 3 ? 0 : still + dt; busy = cs > 30 ? .8f : Math.Max(0, busy - dt);
         Vector2 d = cursor - Head; float dist = d.Length() / k; surpriseCool -= dt;
 
@@ -92,7 +93,7 @@ internal sealed partial class Brain : Mind
             Velocity += (want - Velocity) * (1 - MathF.Exp(-dt * (hold is not null ? 24 : hasTarget ? 2.6f * flySpeed : 3.4f)));
         }
         Position += Velocity * dt; Over(dt);
-        if (!Dragged && !free) { var c = Clamp(Position); if (c.X != Position.X) Velocity.X *= -.45f; if (c.Y != Position.Y) Velocity.Y *= -.45f; Position += (c - Position) * (1 - MathF.Exp(-dt * 18)); if ((c - Position).Length() < .6f) Position = c; }
+        if (!Dragged && !free) { var c = Clamp(Position); if (c != Position) F.Wall((c.X != Position.X ? MathF.Abs(Velocity.X) : MathF.Abs(Velocity.Y)) / Px); if (c.X != Position.X) Velocity.X *= -.45f; if (c.Y != Position.Y) Velocity.Y *= -.45f; Position += (c - Position) * (1 - MathF.Exp(-dt * 18)); if ((c - Position).Length() < .6f) Position = c; }
         if (spin > 0) spin = Math.Max(0, spin - dt * (420 + 1.6f * spin));
 
         // ---- look: the eyes jump first, the head follows; when asleep both rest
@@ -119,8 +120,7 @@ internal sealed partial class Brain : Mind
         expBlink += (goal.bl - expBlink) * q; expOpen += (goal.op - expOpen) * q; expHappy += (goal.ha - expHappy) * q; if ((blinkIn -= dt) < 0) blinkIn = rnd.Next(5) == 0 ? .34f : R(1.8f, 5.5f); // sometimes twice in a row
         float b = blinkIn < .16f ? 1 - MathF.Abs(blinkIn - .08f) / .08f : 0; p.Blink = expBlink + (1 - expBlink) * b; p.Open = expOpen * (1 - b); p.Happy = expHappy * (1 - b); face = null;
 
-        // ---- sleeping cap and dreams
-        cap += ((Asleep || CapAlways ? 1 : 0) - cap) * (1 - MathF.Exp(-dt * 5)); if (cap > .02f) Wear(CapSlot, cap);
+        // ---- dreams
         if (Asleep && (zIn -= dt) < 0) { zIn = 1.5f; Emit(Sprite.Z, new(38, -20, 150), new(9, 0, 15), R(14, 24), 2.6f, new(.55f, 1.1f, 1.6f), 0, R(-.25f, .25f), R(-.2f, .2f)); }
         for (int i = p.Sprites.Count - 1; i >= 0; i--) { var s = p.Sprites[i]; s.Age += dt; s.V.Z += s.Pull * dt; s.P += s.V * dt; s.Turn += s.Spin * dt; if (s.Age >= s.Life) p.Sprites.RemoveAt(i); else p.Sprites[i] = s; }
 
@@ -130,11 +130,11 @@ internal sealed partial class Brain : Mind
             float was = DieClock; DieClock += dt; p.Die = Smooth(0, .25f, DieClock) * (1 - Smooth(3.4f, 3.9f, DieClock)); p.DieSpin += dt * (.5f + 9 * Math.Max(0, 1.25f - DieClock)); p.DieAt = new(0, 0, 196 + 3 * MathF.Sin(p.Time * 2.2f));
             if (was < 1.25f && DieClock >= 1.25f)
             {
-                DieValue = rnd.Next(1, 21); Rolled?.Invoke(DieValue); Tell_(); Emit(DieValue - 1, p.DieAt + new Vector3(0, -30, 0), new(0, 0, 2.5f), 34, 2.35f, DieValue == 20 ? new(1.7f, 1.25f, .45f) : new(1.5f, 1.7f, 1.8f));
+                DieValue = rnd.Next(1, 21); F.Do(DieValue == 20 ? "bells" : DieValue == 1 ? "beep_sad" : "star", DieValue == 20 ? .55f : .34f); if (DieValue == 20) F.Do("clap", .4f); Rolled?.Invoke(DieValue); Tell_(); Emit(DieValue - 1, p.DieAt + new Vector3(0, -30, 0), new(0, 0, 2.5f), 34, 2.35f, DieValue == 20 ? new(1.7f, 1.25f, .45f) : new(1.5f, 1.7f, 1.8f));
                 if (scene == Scene.Together) { if (DieValue >= 12) Sparkles(p.DieAt, 12, 90, new(1.7f, 1.15f, .35f)); } else if (DieValue == 20) { Feel(Mood.Happy, 6); spin = 360; Sparkles(p.DieAt, 16, 95, new(1.7f, 1.15f, .35f)); } else if (DieValue == 1) { Feel(Mood.Sleepy, 4); Play("Sad"); } else if (DieValue >= 12) { Feel(Mood.Surprised, 2); Begin(Scene.Yes); } else if (DieValue <= 5) { Feel(Mood.Calm, 2); Begin(Scene.No); } else Feel(Mood.Calm, 2);
             }
             if (DieClock > 4) { DieClock = -1; p.Die = 0; DieValue = 0; }
         }
-        Edges();
+        Edges(); if (spin > spun + 90) F.Do("whoosh", .4f); spun = spin; float when = at; F.Step(dt, this, scene == Scene.Together ? Foley.Key(this, duet, ref when) : Foley.Key(scene), when, Velocity.Length() / Px, 0, "wind", false);
     }
 }

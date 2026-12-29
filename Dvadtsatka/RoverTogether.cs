@@ -11,16 +11,17 @@ internal sealed partial class RoverBrain
     {
         float k = Px, s = MathF.Sin(b.Yaw * .01745f), w = Wide; Bubble B(float dx, float z, float r) => new(dx * k, (Focus - z) * k, r * k); bool grounded = standing && !Dragged; float l = Left, r = Right, mid = b.X - 3 * s; var list = new List<Bubble> { B(mid - (w - 25), 33, 25), B(mid, 33, 26), B(mid + (w - 25), 33, 25), B(b.HeadNow.X, 66, 9) };
         return new() { Id = "rover", When = now, At = Position, V = Velocity, Px = k, Wide = w, Shape = [.. list], Head = To(b.HeadNow), Top = To(In(new Vector3(0, 17, 60))), HandL = To(s > 0 ? b.TailNow : b.NoseNow), HandR = To(s > 0 ? b.NoseNow : b.TailNow), State = State, Asleep = Asleep, Dragged = Dragged, Attend = Attend, Stands = standing, Wander = Wander, Mood = Mood, Area = Area, Floor = (l, r),
-            Core = To(In(new Vector3(0, 0, 36))), Flag = To(b.FlagNow), Tail = To(b.TailNow), Nose = To(b.NoseNow), RimA = To(b.Rim[0]), RimB = To(b.Rim[1]), LipA = To(b.Lip[0]), LipB = To(b.Lip[1]), Lid = b.LidNow, Feet = Middle * k,
+            Core = To(In(new Vector3(0, 0, 36))), Crown = To(In(new Vector3(0, 17, 60))), Turn = b.Yaw, Flag = To(b.FlagNow), Tail = To(b.TailNow), Nose = To(b.NoseNow), RimA = To(b.Rim[0]), RimB = To(b.Rim[1]), LipA = To(b.Lip[0]), LipB = To(b.Lip[1]), Lid = b.LidNow, Feet = Middle * k,
             Free = scene is null && standing && !Dragged && !Attend && !Asleep && !walking && !petted && lidFor < .7f, Give = Dragged ? new(.02f, .02f) : Attend ? new(.006f, 0) : new(.34f, grounded ? 0 : .5f), Wall = new(Position.X <= l + 1 ? -1 : Position.X >= r - 1 ? 1 : 0, 0) };
     }
     public override void Nudge(Vector2 s) { Position.X += s.X; if (!standing || Dragged) Position.Y += s.Y; else if (!onWindow) Position.X = Math.Clamp(Position.X, Left, Right); }
     public override void Calm() { if (Asleep) Asleep = false; still = 0; Mood = UserMood; moodLeft = 0; EndScene(); walking = false; fidget = null; petted = false; strokes = 0; lidFor = noseFor = aboveFor = 0; }
-    public override void Hit(Knock h) { b.Whip(Math.Clamp(-h.From.X * h.Speed * 2, -320, 320), 60); b.Tilt(0, Math.Clamp(h.From.X * h.Speed * 1.1f, -120, 120)); hitFrom = h.From; if (Dragged || h.Speed < 26 || scene == RoverScene.Together) { watchFor = Math.Max(watchFor, 1.4f); return; } Stars(new(b.X - h.From.X * Wide, -44, 34), h.Speed > 90 ? 9 : 5, 75, Gold); if (Asleep) { Wake(); return; } if (hitCool > 0 || Attend || !standing) return; hitCool = 3; walking = false; Begin(RoverScene.Bumped); }
+    public override void Hit(Knock h) { b.Whip(Math.Clamp(-h.From.X * h.Speed * 2, -320, 320), 60); b.Tilt(0, Math.Clamp(h.From.X * h.Speed * 1.1f, -120, 120)); hitFrom = h.From; if (Dragged || h.Speed < 26 || scene == RoverScene.Together) { watchFor = Math.Max(watchFor, 1.4f); return; } F.Bump(h.Speed); Stars(new(b.X - h.From.X * Wide, -44, 34), h.Speed > 90 ? 9 : 5, 75, Gold); if (Asleep) { Wake(); return; } if (hitCool > 0 || Attend || !standing) return; hitCool = 3; walking = false; Begin(RoverScene.Bumped); }
 
     /// <summary>News about the others. The answer is short and polite.</summary>
     public override void Notice(string what, Seen who)
     {
+        if (what.StartsWith("snow:")) { Snowy(what[5..], who); return; }
         if (what == "pass") return; // over the rover one leaps or flies
         if (what.StartsWith("aside:")) { if (!Dragged && !Attend && !Asleep && standing) { watchFor = 14; bool stuck = false; if ((Company.Aside(what, Position.X, (Side + 18) * Px, Left, Right, out _) ?? Company.Aside(what, Position.X, Side * Px, Left, Right, out stuck)) is { } x) { EndScene(); Crew!.Stay(this); Walk(x, Math.Clamp(MathF.Abs(x - Position.X) / Px / 3, 110, 190)); } else if (stuck) Crew!.Stay(this); } return; }
         if (what == "left") { if (!Dragged && !Asleep && standing) Say("НУ ЛАДНО", 1.6f); return; }
@@ -61,7 +62,7 @@ internal sealed partial class RoverBrain
         float len = t1 - t0, s = Math.Clamp((at - t0) / len, 0, 1), k, v; if (!hard) { k = s * s * (3 - 2 * s); v = 6 * s * (1 - s) / len; } else { const float a = .28f, c = 1 / (1 - a / 2); k = s < a ? c * s * s / (2 * a) : c * (s - a / 2); v = s is <= 0 or >= 1 ? 0 : s < a ? c * s / a / len : c / len; }
         Track(from + (to - from) * k, (to - from) * v); if (s is > 0 and < 1) { b.StripMode = Strip.Waves; b.StripPhase = -at * 7; b.Rev = 1.5f; }
     }
-    private static float StartYaw(Duet d) => d.Kind switch { Duo.Stowaway or Duo.Leaf or Duo.Sticker => -d.Side * 74, Duo.Knock => -d.Side * 62, Duo.Hat => -d.Side * 60, Duo.Banter => d.Side * 60, Duo.Photo => d.Side * 44, Duo.Flag => -d.Side * 34, Duo.Band => 34, Duo.Surf or Duo.Push or Duo.Train => d.Dir * 76, Duo.Lights => d.Side * 40, Duo.Taxi => d.Dir * 30, Duo.Race => d.Dir * 40, Duo.Spot => d.Side * 60, _ => d.Side * 38 };
+    private static float StartYaw(Duet d) => d.Kind switch { Duo.Stowaway or Duo.Leaf or Duo.Sticker => -d.Side * 74, Duo.Knock => -d.Side * 62, Duo.Hat => -d.Side * 60, Duo.Banter => d.Side * 60, Duo.Photo => d.Side * 44, Duo.Flag => -d.Side * 34, Duo.Band => 34, Duo.Surf or Duo.Push or Duo.Train => d.Dir * 76, Duo.Lights => d.Side * 40, Duo.Taxi => d.Dir * 30, Duo.Race => d.Dir * 40, Duo.Spot => d.Side * 60, Duo.Feast or Duo.Snow => d.Side * 24, _ => d.Side * 38 };
 
     private void Together(float dt)
     {
@@ -69,6 +70,7 @@ internal sealed partial class RoverBrain
         double now = Crew.Clock(); float t = d.T0 is { } z ? (float)(now - z) : -1; if (t >= d.Length) { EndScene(); return; } still = Math.Min(still, 20); idleFor = 0; at = Math.Max(0, t); was = duoWas; duoWas = t < 0 ? -1 : t; int s = d.Side, f = d.Dir; var him = See(joker, joker.Head); b.LookAt = him; b.Smile = .1f; b.Open = .95f; b.TurnPace = 150;
         if (t < 0) { if (!walking) { b.Unwind(StartYaw(d)); b.Face = StartYaw(d); if (MathF.Abs(Position.X - d.Meet) > 14 * Px) Walk(d.Meet, 90); else Track(d.Meet); } d.Ready[2] = !walking && MathF.Abs(Velocity.X) < 12 * Px && MathF.Abs(Position.X - d.Meet) < 5 * Px && MathF.Abs(b.Yaw - StartYaw(d)) < 8; return; }
         walking = false; Track(d.Meet); b.Face = StartYaw(d);
+        if (d.Kind is Duo.Feast or Duo.Snow) { Feast(d, s, joker, second!); return; }
         switch (d.Kind)
         {
             case Duo.Stowaway:

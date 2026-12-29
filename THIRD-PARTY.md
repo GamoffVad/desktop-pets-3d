@@ -7,6 +7,10 @@
 | [SharpGen.Runtime](https://github.com/SharpGenTools/SharpGenTools) | (c) 2010-2017 Alexandre Mutel, 2017-2023 Jeremy Koritzinsky, 2023-2024 Amer Koleci | MIT |
 | [.NET](https://github.com/dotnet/runtime) и [WPF](https://github.com/dotnet/wpf), входят в установщик | Copyright (c) .NET Foundation and Contributors | MIT |
 
+## Движения
+
+Часть движений Навигатора перенесена на его скелет из [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html), автор Quaternius, лицензия [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
 ## The MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:

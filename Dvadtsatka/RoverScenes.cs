@@ -1,7 +1,7 @@
 using System.Numerics;
 namespace Dvadtsatka;
 
-internal enum RoverScene { Hello, Scan, Parking, Cone, Hump, Dance, Wash, Flower, Charge, Sneeze, Sky, Drift, Lights, Ball, Stretch, Music, Type, Delivery, Poked, Wake, Startle, Dizzy, Fell, Bumped, Cheer, Together, Take, Bring, Soon, Found, Chest, Offer }
+internal enum RoverScene { Hello, Scan, Parking, Cone, Hump, Dance, Wash, Flower, Charge, Sneeze, Sky, Drift, Lights, Ball, Stretch, Music, Type, Delivery, Poked, Wake, Startle, Dizzy, Fell, Bumped, Cheer, Together, Take, Bring, Soon, Found, Chest, Offer, Snowed, Throw }
 
 /// <summary>Scenes of the rover. It does everything with the same calm face: a scene only writes wishes; wheels, suspension, blinking and the whip of the mast go on underneath.</summary>
 internal sealed partial class RoverBrain
@@ -13,7 +13,7 @@ internal sealed partial class RoverBrain
         (RoverScene.Wash, "Дождик", 10.4f, 1.1f, .4f), (RoverScene.Flower, "Цветок", 9, 1.1f, .1f), (RoverScene.Charge, "Зарядка", 9.6f, 1, .2f), (RoverScene.Sneeze, "Апчхи", 6, .8f, .4f), (RoverScene.Sky, "Планетарий", 9.4f, 1.1f, .1f), (RoverScene.Drift, "Дрифт", 8.4f, .7f, 1),
         (RoverScene.Lights, "Светофор", 9.6f, 1.1f, .3f), (RoverScene.Ball, "Мячик", 9.6f, 1.1f, .7f), (RoverScene.Stretch, "Разминка", 9, 1, .5f), (RoverScene.Music, "Гудок", 8.4f, 1, .7f), (RoverScene.Type, "Печать", 7, 0, 0),
         (RoverScene.Delivery, "", 24, 0, 0), (RoverScene.Poked, "", 3, 0, 0), (RoverScene.Wake, "", 3.2f, 0, 0), (RoverScene.Startle, "", 2.6f, 0, 0), (RoverScene.Dizzy, "", 4.4f, 0, 0), (RoverScene.Fell, "", 3.4f, 0, 0), (RoverScene.Bumped, "", 2.6f, 0, 0), (RoverScene.Cheer, "", 2.6f, 0, 0), (RoverScene.Together, "", 1, 0, 0),
-        (RoverScene.Take, "", 3.4f, 0, 0), (RoverScene.Bring, "", 18, 0, 0), (RoverScene.Soon, "", 4, 0, 0), (RoverScene.Found, "", 5.4f, 0, 0), (RoverScene.Chest, "", 60, 0, 0), (RoverScene.Offer, "", 40, 0, 0),
+        (RoverScene.Take, "", 3.4f, 0, 0), (RoverScene.Bring, "", 18, 0, 0), (RoverScene.Soon, "", 4, 0, 0), (RoverScene.Found, "", 5.4f, 0, 0), (RoverScene.Chest, "", 60, 0, 0), (RoverScene.Offer, "", 40, 0, 0), (RoverScene.Snowed, "", 3, 0, 0), (RoverScene.Throw, "", 2.7f, 0, 0),
     ];
     private static float LengthOf(RoverScene s) => Book.First(x => x.Scene == s).Length;
 
@@ -57,7 +57,7 @@ internal sealed partial class RoverBrain
             case RoverScene.Hello: Hello(); break; case RoverScene.Scan: Scan(); break; case RoverScene.Parking: Parking(); break; case RoverScene.Cone: Cone(); break; case RoverScene.Hump: Hump(); break; case RoverScene.Dance: Dance(); break; case RoverScene.Wash: Wash(); break; case RoverScene.Flower: Flower(); break;
             case RoverScene.Charge: Charge(); break; case RoverScene.Sneeze: Sneeze(); break; case RoverScene.Sky: Planets(); break; case RoverScene.Drift: Drift(); break; case RoverScene.Lights: Lights(); break; case RoverScene.Ball: Ball(); break; case RoverScene.Stretch: Stretch(); break; case RoverScene.Music: Music(); break; case RoverScene.Type: Type(dt); break;
             case RoverScene.Delivery: Delivery(); break; case RoverScene.Poked: Poked(); break; case RoverScene.Wake: Waking(); break; case RoverScene.Startle: Startle(); break; case RoverScene.Dizzy: Dizzy(); break; case RoverScene.Fell: Fell(); break; case RoverScene.Bumped: Bumped(); break; case RoverScene.Cheer: Cheering(); break;
-            case RoverScene.Take: Taking(); break; case RoverScene.Bring: Bringing(); break; case RoverScene.Soon: Sooning(); break; case RoverScene.Found: Finding(); break; case RoverScene.Chest: Opening(); break; case RoverScene.Offer: Offering(); break;
+            case RoverScene.Take: Taking(); break; case RoverScene.Bring: Bringing(); break; case RoverScene.Soon: Sooning(); break; case RoverScene.Found: Finding(); break; case RoverScene.Chest: Opening(); break; case RoverScene.Offer: Offering(); break; case RoverScene.Snowed: Snowed(); break; case RoverScene.Throw: Throwing(); break;
         }
     }
 
@@ -218,8 +218,8 @@ internal sealed partial class RoverBrain
     }
     private void Type(float dt)
     {
-        bool done = at > typedFor; if (demo && !done && (nextTap -= dt) < 0) { nextTap = R(.07f, .2f); presses.Enqueue(time); typedAll++; } while (presses.Count > 8) presses.Dequeue(); if (presses.Count > 0) { presses.Dequeue(); int side = taps % 2, n = rnd.Next(3); press[side * 3 + n] = 1; taps++; b.Bump(-.28f); carriage += 1.7f; if (taps % 5 == 0) Emit(Sprite.Star, b.WheelNow[side * 3 + n] + new Vector3(0, -30, 12), new(R(-14, 14), 0, R(14, 24)), 6, .6f, Blue, 0, 2); }
-        for (int i = 0; i < 6; i++) press[i] *= MathF.Exp(-dt * 12); if (carriage > 24) { carriage = -20; line++; b.Bump(-1.4f); b.Whip(0, 60); Emit(Sprite.Note, b.HeadNow + new Vector3(8, -40, 12), new(6, 0, 20), 18, 1, Gold); } b.Face = way * ((line % 4) switch { 0 => 54, 1 => -40, 2 => 76, _ => -68 }); b.TurnPace = 170; // a new line, a new side
+        bool done = at > typedFor; if (demo && !done && (nextTap -= dt) < 0) { nextTap = R(.07f, .2f); presses.Enqueue(time); typedAll++; } while (presses.Count > 8) presses.Dequeue(); if (presses.Count > 0) { presses.Dequeue(); int side = taps % 2, n = rnd.Next(3); press[side * 3 + n] = 1; F.Key(); taps++; b.Bump(-.28f); carriage += 1.7f; if (taps % 5 == 0) Emit(Sprite.Star, b.WheelNow[side * 3 + n] + new Vector3(0, -30, 12), new(R(-14, 14), 0, R(14, 24)), 6, .6f, Blue, 0, 2); }
+        for (int i = 0; i < 6; i++) press[i] *= MathF.Exp(-dt * 12); if (carriage > 24) { carriage = -20; line++; F.Do("bells", .22f, 1.4f); b.Bump(-1.4f); b.Whip(0, 60); Emit(Sprite.Note, b.HeadNow + new Vector3(8, -40, 12), new(6, 0, 20), 18, 1, Gold); } b.Face = way * ((line % 4) switch { 0 => 54, 1 => -40, 2 => 76, _ => -68 }); b.TurnPace = 170; // a new line, a new side
         if (!done)
         {   // it travels like the carriage of an old typewriter and rings at the end of the line
             for (int i = 0; i < 6; i++) b.Up[i] = 4.4f * MathF.Sin(Math.Min(press[i], 1) * MathF.PI * .5f); b.GoX = carriage * .55f; b.Heave = 1.1f; b.Lid = .05f * press.Max(); b.LidSpeed = 28; b.LookAt = new(b.X + 60 * MathF.Sin(b.Yaw * .01745f), -120, 16); if (MathF.Sin(time * .9f) > .75f) b.LookAt = You; b.Shape = Mouth.Dots; b.MouthTint = RoverBody.Cool; b.StripMode = Strip.Fill; b.StripPhase = (carriage + 20) / 44; b.StripLight = .95f; b.Smile = 0; return;

@@ -9,7 +9,7 @@ internal static class Toss
 {
     public static int Run(string file, string kind, int throws)
     {
-        Chime.Mute = true; Board.Apart = true; var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; var zoo = new Zoo(null); int bad = 0, run = -1; zoo.Ended += _ => app.Shutdown(bad); var trace = new List<(double T, int X, int Y)>(); var w = System.Diagnostics.Stopwatch.StartNew(); Vector2 to = default; double from = 0, last = 0; bool held = false; var log = new List<string>();
+        Chime.Mute = Sounds.Mute = true; Board.Apart = true; var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; var zoo = new Zoo(null); int bad = 0, run = -1; zoo.Ended += _ => app.Shutdown(bad); var trace = new List<(double T, int X, int Y)>(); var w = System.Diagnostics.Stopwatch.StartNew(); Vector2 to = default; double from = 0, last = 0; bool held = false; var log = new List<string>();
         var t = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(4) }; t.Tick += (_, _) =>
         {
             double now = w.Elapsed.TotalSeconds; float dt = (float)(now - last); last = now; if (now < 3 || zoo.Find(kind) is not { } p) return;

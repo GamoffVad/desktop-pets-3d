@@ -23,12 +23,26 @@ internal static class NavCheck
             // colour in the outer 5 % is faded away: whatever is bright just inside would look cut off
             int Foot() { int m = 0, bx = (int)(W * .052f) + 1, by = (int)(H * .052f) + 1; for (int x = bx; x < W - bx; x++) m = Math.Max(m, Light((H - 1 - by) * W + x)); return m; } int Border() { int m = 0, bx = (int)(W * .052f) + 1, by = (int)(H * .052f) + 1; for (int x = bx; x < W - bx; x++) m = Math.Max(m, Light(by * W + x)); for (int y = by; y < H - by; y++) m = Math.Max(m, Math.Max(Light(y * W + bx), Light(y * W + W - 1 - bx))); return m; } int Light(int i) => Math.Max(px[i * 4], Math.Max(px[i * 4 + 1], px[i * 4 + 2]));
 
+            if (part == "cross") return NavCross.Run(log, dir, what);
             if (part == "poses")
             {
                 Size(what.Length > 0 ? int.Parse(what[0]) : 700); log.WriteLine("adapter " + r!.Adapter); var cells = new List<byte[]>(); void Shot(NavBrain b) { Draw(b.Pose); cells.Add([.. px]); }
                 var a = New(1); Go(a, 1, _ => On(a, 10, 78)); Shot(a); Go(a, 1, t => On(a, 260, 150)); Shot(a); Go(a, 1, t => On(a, -260, 0)); Shot(a); Sheet("look", cells, 3, W, H); cells.Clear();
                 foreach (var m in new[] { Mood.Bored, Mood.Calm, Mood.Happy, Mood.Sleepy }) { var b = New(3); b.SetMood(m); Go(b, 1.5f, _ => On(b, 0, 130)); Shot(b); } Sheet("moods", cells, 2, W, H); cells.Clear();
                 var n = New(4); Go(n, 156, _ => new(300, 300)); Say(n.Asleep, "asleep"); Shot(n); var d = New(5); d.DragTo = new(960, 500); d.Dragged = true; Go(d, .8f, t => new(960 + 300 * t, 500), t => d.DragTo = new(960 + 300 * t, 500)); Shot(d); Sheet("nap_drag", cells, 2, W, H); return bad;
+            }
+            if (part == "human")
+            {   // "human name name ...": the human motions as sheets, eight moments of each in a row
+                Size(330); var cells = new List<byte[]>(); foreach (string n in what) { var c = NavBrain.Model.Clips[n]; for (int i = 0; i < 8; i++) { var b = New(3); float t0 = c.Length * i / (c.Loop ? 8f : 7f); b.Try = h => { h.Clear(); h.LookAt = new(60, -400, 74); h.Act = n; h.ActTime = t0; h.ActLegs = 1; h.LookShare = .3f; h.Rooted = true; h.Face = 24; }; Go(b, 1.6f, _ => new(960, 300)); Draw(b.Pose); cells.Add([.. px]); } } Sheet("human_" + what[0], cells, 8, W, H); return bad;
+            }
+            if (part == "reel")
+            {   // "reel seconds name name ...": every motion as it runs, 25 pictures a second in one strip per motion
+                bool near = what[0][0] == 'z'; Size(near ? 1150 : 400); float len = F(what[0].TrimStart('z')); int cw = near ? 480 : 300, ch = near ? 270 : 330, cx = (W - cw) / 2 + (near ? 40 : 0), cy = near ? (int)(H * .655f) : H - ch - 8; foreach (string n in what[1..])
+                {
+                    var b = New(3); var c = NavBrain.Model.Clips[n]; float t = 0; b.Try = h => { h.Clear(); h.LookAt = new(60 + 90 * MathF.Sin(t * 1.3f), -400, 74); h.Tint = NavBody.Ice; h.Rooted = true; h.Face = 24; h.ActLegs = 1; float k = t % (c.Length + .7f); h.Act = c.Loop || k < c.Length ? n : null; if (!c.Loop && h.Act is not null) h.ActTime = k; }; Go(b, 1, _ => new(960, 300)); int f = (int)(len * 25); var o = new byte[cw * ch * f * 4];
+                    for (int i = 0; i < f; i++) { for (int j = 0; j < 4; j++) { t += .01f; b.Step(.01f, new(960, 300)); } Draw(b.Pose); for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) { int q = ((cy + y) * W + cx + x) * 4, d = ((i * ch + y) * cw + x) * 4, al = px[q + 3]; for (int z = 0; z < 3; z++) o[d + z] = (byte)Math.Min(255, px[q + z] + (z switch { 0 => 58, 1 => 46, _ => 40 }) * (255 - al) / 255); o[d + 3] = 255; } } File.WriteAllBytes(Path.Combine(dir, $"reel_{n}.raw"), o);
+                }
+                return bad;
             }
             if (part == "turn") { Size(520); var cells = new List<byte[]>(); foreach (float f in new[] { 0f, 45, 90, 135, 180, -45 }) { var b = New(3); b.Try = h => { h.Face = f; h.LookShare = -1; }; Go(b, 2.5f, _ => On(b, 0, 78)); Draw(b.Pose); cells.Add([.. px]); } Sheet("turn", cells, 3, W, H); return bad; }
             if (part == "hands")

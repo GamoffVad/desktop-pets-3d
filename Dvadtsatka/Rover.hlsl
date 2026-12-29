@@ -1,4 +1,5 @@
 // Rover A-122. Comes after Robot.hlsl and Navigator.hlsl and uses their lamps, shadow, signs, light in the air and picture passes.
+Texture2D TBC : register(t9); Texture2D TN : register(t10); Texture2D TORM : register(t11);   // the things: box, cone, flower, bump, traffic light
 cbuffer Rover : register(b7)
 {
     float4 RS[9];       // soft shadows on the ground: x, y, radius, strength
@@ -78,23 +79,15 @@ float4 PSRover(ROut i) : SV_Target
     else
     {
         base = .5; float3 r = i.R, n = i.RN;
-        if (m == 10)
-        {   // a cardboard box with tape and a label
-            float g = Noise(float2(r.x + r.y * .7, r.z * 6)) * .5 + Noise(r.xz * 1.3 + r.y) * .5; base = float3(.50, .30, .145) * (.86 + .22 * g); float tape = 1 - smoothstep(2.1, 2.2, abs(r.x)); if (abs(n.z) > .5 || r.z > 3.2 || r.z < -3.2) base = lerp(base, float3(.70, .53, .30), tape * .85); rough = .72;
-            if (n.y < -.7) { float2 q = r.xz - float2(5.6, -1.6); float2 b = abs(q) - float2(4, 3.6); float lab = 1 - smoothstep(-.05, .05, max(b.x, b.y)); float line_ = step(frac(q.y * .62 + .2), .42) * step(abs(q.x + .4), 2.9 - frac(floor(q.y * .62 + .2) * .37) * 1.6) * step(q.y, 1.4); float mark = step(length(q - float2(-2.3, 2.4)), .72); base = lerp(base, lerp(float3(.92, .92, .90), float3(.10, .10, .12), line_ * .8), lab); base = lerp(base, float3(.85, .06, .03), mark * lab); }
-            if (abs(n.x) > .7) { float2 q = r.yz * float2(1, 1) - float2(-3, 0); float up = min(Seg(q, float2(-1.3, -2.6), float2(-1.3, 2)), Seg(float2(abs(q.x + 1.3), q.y), float2(0, 2.4), float2(1.2, 1))); up = min(up, min(Seg(q, float2(1.9, -2.6), float2(1.9, 2)), Seg(float2(abs(q.x - 1.9), q.y), float2(0, 2.4), float2(1.2, 1)))); base = lerp(base, float3(.12, .08, .05), 1 - smoothstep(.28, .38, up)); }
+        if (m == 30)
+        {   // the things of the workshop
+            base = TBC.Sample(Smp, i.UV).rgb; float3 orm = TORM.Sample(Smp, i.UV).rgb, q = TN.Sample(Smp, i.UV).xyz * 2 - 1; q.y = -q.y; ao = pow(orm.r, 1.2); rough = clamp(orm.g, .07, 1); metal = orm.b; float3 T = normalize(i.T.xyz - Ng * dot(Ng, i.T.xyz)), B = cross(Ng, T) * i.T.w; N = normalize(T * q.x + B * q.y + Ng * q.z);
         }
-        else if (m == 12) { base = float3(.92, .15, .015); float w = step(abs(r.z - 11), 2.1) + step(abs(r.z - 18.4), 1.5); base = lerp(base, float3(.9, .9, .88), saturate(w)); if (r.z < 2.6) base = float3(.70, .10, .012); rough = .48; coat = .15; }
-        else if (m == 13) { base = float3(.07, .32, .05) * (.8 + .4 * Noise(r.xz * 1.7)); rough = .5; soft = .25; }
-        else if (m == 14) { float d = length(r.xz - float2(1.29, 27)); base = lerp(float3(.95, .30, .10), float3(1, .80, .16), smoothstep(3, 9, d)); rough = .55; soft = .35; }
-        else if (m == 15) { base = float3(.30, .12, .03) * (.7 + .6 * Noise(r.xz * 5)); rough = .8; }
-        else if (m == 16) { base = lerp(float3(.03, .03, .032), float3(.95, .62, .03), smoothstep(-.03, .03, sin(r.y * .36 + r.x * .12))); rough = .7; }
         else if (m == 17)
         {
-            float3 q = normalize(r); float a = atan2(q.y, q.x) / (2 * PI) * 6 + 6, s = frac(a), e = fwidth(a); int j = (int)floor(a) % 6; base = j % 2 ? float3(.93, .90, .82) : j % 4 ? float3(.95, .60, .06) : float3(.80, .07, .04); base = lerp(base, float3(.93, .90, .82), smoothstep(.955, .965, abs(q.z))); base *= lerp(.72, 1, smoothstep(0, .02 + min(e, .4), min(s, 1 - s))); rough = .32;
+base = BeachBall(normalize(r), N, rough); coat = .55;
         }
-        else if (m == 19) { base = float3(.022, .024, .028); rough = .42; coat = .2; }
-        else if (m >= 20) { float3 c = m == 20 ? float3(1.7, .10, .05) : m == 21 ? float3(1.7, .85, .06) : float3(.10, 1.5, .42); float on = step(abs(WordsR.y - (m - 20)), .1); base = c * .10; rough = .2; coat = .4; glow = c * on * (1.6 + 1.6 * saturate(-n.y)) + c * .05; }
+        else if (m >= 20) { float3 c = m == 20 ? float3(1.7, .10, .05) : m == 21 ? float3(1.7, .85, .06) : float3(.10, 1.5, .42); float on = step(abs(WordsR.y - (m - 20)), .1); float2 g = frac(r.xz * 1.15 + float2(floor(r.z * 1.15) * .5, 0)) - .5; float rib = saturate(1 - dot(g, g) * 3.4); base = c * .10; rough = .16; coat = .6; N = normalize(N + float3(g.x, 0, g.y) * .55); glow = c * on * (1.3 + 1.9 * saturate(-n.y)) * (.55 + .65 * rib) + c * .05 * rib; }
         else { base = lerp(float3(.42, .47, .56), float3(.86, .89, .94), smoothstep(-8, 9, r.z)); rough = 1; soft = .75; }
     }
     if (dot(Ng, V) < -.15) { N = -N; Ng = -Ng; }
@@ -103,6 +96,6 @@ float4 PSRover(ROut i) : SV_Target
     float3 la = BayAt.xyz - i.W; float ld = dot(la, la); c += Sun(N, V, la / sqrt(ld), float3(1.25, 1.05, .8) * Back.z * 900 / (ld + 160), base, F0, max(a, .4), metal) * ao;                  // the lamp in the box
     float3 F = F0 + (max(1 - a, F0) - F0) * pow(1 - nv, 5); float so = saturate(pow(nv + ao, exp2(-16 * a - 1)) - 1 + ao); float3 bounce = float3(.16, .145, .125) * saturate(-N.z * .6 + .4);
     c += base * (1 - metal) * (Studio(N, 1) + bounce) * ao * .56 * lerp(.74, 1, sh) * low + Studio(R, a) * F * so * low; if (coat > 0) { float fc = .04 + .96 * pow(1 - saturate(dot(Ng, V)), 5); c = c * (1 - coat * fc) + Studio(reflect(-V, Ng), .14) * fc * coat * ao * low; } c = lerp(c, base * 1.05, soft * .5);
-    c = max(lerp(dot(c, float3(.2126, .7152, .0722)), c, 1.08), 0); return float4(min(c, 2.1) + glow, 1);
+    c = Evening(c, i.W, N, V, base, F0, a, metal, ao); c = max(lerp(dot(c, float3(.2126, .7152, .0722)), c, 1.08), 0); return float4(min(c, 2.1) + glow, 1);
 }
 GOut VSRoverGround(uint v : SV_VertexID, uint n : SV_InstanceID) { float2 q = float2(v & 1, v >> 1) * 2 - 1; GOut o; o.Q = q; o.A = RS[n].w; o.Pos = mul(float4(RS[n].x + q.x * RS[n].z, RS[n].y + q.y * RS[n].z * 1.3, 0, 1), ViewProj); return o; }

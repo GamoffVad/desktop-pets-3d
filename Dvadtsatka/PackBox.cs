@@ -27,7 +27,7 @@ internal sealed class PackBox : Pane
         }) { IsBackground = true, Name = "series", Priority = ThreadPriority.BelowNormal }; t.SetApartmentState(ApartmentState.STA); t.Start();
     }
     protected override bool Alive(double dt) { if (!Busy) return false; turn += dt; InvalidateVisual(); return true; }
-    protected override double Lay(double w) { Put(close, w - 28, 9, 20, 20); Put(list, 6, 40, w - 12, High - 40 - 100); Put(other, 10, High - 38, w - 20, 28); return High; }
+    protected override double Lay(double w) { Put(close, w - 28, 9, 20, 20); Put(list, 6, 40, w - 12, High - 40 - 100); Put(other, 10, High - 34, w - 20, 24); return High; }
     protected override void Face(DrawingContext d)
     {
         var s = Skin; double w = Place.Width; d.DrawText(Text("Серии питомцев", 14, true, s.Ink), new(13, 10)); d.DrawLine(Skin.Line(s.Contrast ? s.Ink : s.Accent, 1, .14), new(12, High - 97.5), new(w - 12, High - 97.5)); string line = Busy ? busy : said.Length > 0 ? said : "Файл серии (.pets) можно бросить и прямо на питомца.";

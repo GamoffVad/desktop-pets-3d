@@ -1,4 +1,4 @@
-cbuffer Frame : register(b0) { float4x4 ViewProj, LightProj; float4 Eye, Morph, Fx; /* time, glow, thrust, die */ float4 Die0; float4x4 DieWorld; float4 Size; float4 Tint; /* another colour of the lamps, w: how much */ float4 CutA, CutB; /* straight cuts of the finished picture: only the side where dot(xy, pixel) + z > 0 stays */ };
+cbuffer Frame : register(b0) { float4x4 ViewProj, LightProj; float4 Eye, Morph, Fx; /* time, glow, thrust, die */ float4 Die0; float4x4 DieWorld; float4 Size; float4 Tint; /* another colour of the lamps, w: how much */ float4 CutA, CutB; /* straight cuts of the finished picture: only the side where dot(xy, pixel) + z > 0 stays */ float4 FarC, FarAt, NearC, NearAt; /* the evening scene: flash in the sky (w: how much darker the studio is), from where; the lit tree, its middle */ };
 cbuffer Bones : register(b1) { float4x4 Bone[32]; };
 cbuffer Part : register(b2) { float4 Kind; };
 cbuffer Sprites : register(b3) { float4 SA[48], SB[48], SC[48]; };
@@ -44,6 +44,13 @@ float Pixels(float2 u) // the grid of the screen
 {
     float2 uv = float2(u.x, 1 - u.y); float2 q = float2((uv.x - .5) / .4, uv.y / .25) / .0155; float2 g = abs(frac(q) - .5); float px = 1 - smoothstep(.34, .47, max(g.x, g.y)); float2 f = fwidth(q); return lerp(px, .80, saturate(max(f.x, f.y) * 2.2 - .4));
 }
+/// the studio gets darker, the tree and the bursts throw their colours on the body
+float3 Evening(float3 c, float3 W, float3 N, float3 V, float3 base, float3 F0, float a, float metal, float ao)
+{
+    c *= 1 - FarC.w; if (any(FarC.rgb)) { c += Sun(N, V, FarAt.xyz, FarC.rgb * 2.6, base, F0, max(a, .12), metal) + base * (1 - metal) * FarC.rgb * .22 * (.6 + .4 * N.z) * ao; }
+    if (any(NearC.rgb)) { float3 d = NearAt.xyz - W; float l2 = dot(d, d); float3 L = d / sqrt(l2), e = NearC.rgb * 3600 / (l2 + 700); float wrap = saturate(dot(N, L) * .75 + .25); c += Sun(N, V, L, e * 2.0, base, F0, max(a, .30), metal) * lerp(.4, 1, ao) + base * (1 - metal) * e * wrap * wrap * .34 * ao; float rim = pow(1 - saturate(dot(N, V)), 3) * saturate(dot(N, L) + .2); c += e * rim * .30 * ao; float3 snow = e * .10 * saturate(-N.z * .8 + .2); c += base * snow; }
+    return c;
+}
 float4 PS(VOut i) : SV_Target
 {
     float3 V = normalize(Eye.xyz - i.W), Ng = normalize(i.N), N = Ng; int k = (int)Kind.x;
@@ -65,6 +72,7 @@ float4 PS(VOut i) : SV_Target
     float3 F = F0 + (max(1 - a, F0) - F0) * pow(1 - nv, 5); float so = saturate(pow(nv + ao, exp2(-16 * a - 1)) - 1 + ao);
     c += base * (1 - metal) * Studio(N, 1) * ao * .95 * lerp(.72, 1, sh) + Studio(R, a) * F * so * (k == 2 ? .85 : 1) * float3(1, 1, 1);
     if (coat > 0) { float fc = .04 + .96 * pow(1 - saturate(dot(Ng, V)), 5); c = c * (1 - coat * fc) + Studio(reflect(-V, Ng), .14) * fc * coat * ao; }
+    c = Evening(c, i.W, N, V, base, F0, a, metal, ao);
     if (k == 2) c += Pixels(i.UV) * float3(.0018, .006, .015) * Fx.y;
     return float4(min(c, 2.1), 1);
 }

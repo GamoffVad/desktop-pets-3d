@@ -1,7 +1,7 @@
 using System.Numerics;
 namespace Dvadtsatka;
 
-internal enum NavScene { Hello, Dance, Beacon, Stars, Radar, Twirl, Moon, Fingers, Thumb, Reboot, Ball, Sneeze, Race, Gym, Photo, Music, Type, Course, Poked, Wake, Startle, Dizzy, Fell, Bumped, Cheer, Together, Hold, Point }
+internal enum NavScene { Hello, Dance, Beacon, Stars, Radar, Twirl, Moon, Fingers, Thumb, Reboot, Ball, Sneeze, Race, Gym, Photo, Music, Type, Course, Poked, Wake, Startle, Dizzy, Fell, Bumped, Cheer, Together, Hold, Point, Snowed, Throw }
 
 /// <summary>Scenes of Navigator. A scene only writes wishes; skating, springs, breathing and blinking go on underneath.</summary>
 internal sealed partial class NavBrain
@@ -12,7 +12,7 @@ internal sealed partial class NavBrain
         (NavScene.Hello, "Привет", 3.4f, .6f, .4f), (NavScene.Dance, "Танец", 12.6f, 1.2f, .9f), (NavScene.Beacon, "Маяк", 7.4f, 1.3f, .4f), (NavScene.Stars, "Звёзды", 8, 1.2f, .1f), (NavScene.Radar, "Радар", 6.4f, 1.2f, .3f), (NavScene.Twirl, "Пируэт", 4.8f, 1, .9f),
         (NavScene.Moon, "Лунный шаг", 6.6f, 1, .7f), (NavScene.Fingers, "Пальчики", 6.4f, 1, .1f), (NavScene.Thumb, "Класс", 3.6f, .8f, .3f), (NavScene.Reboot, "Перезапуск", 7.2f, .8f, .4f), (NavScene.Ball, "Мячик", 9.4f, 1.3f, .8f), (NavScene.Sneeze, "Апчхи", 5, .8f, .3f),
         (NavScene.Race, "Гонка", 9, 1, 1), (NavScene.Gym, "Зарядка", 8.8f, 1, .8f), (NavScene.Photo, "Снимок", 6.4f, 1.1f, .3f), (NavScene.Music, "Музыка", 8.4f, 1.2f, .6f), (NavScene.Type, "Печать", 7, 0, 0),
-        (NavScene.Course, "", 12, 0, 0), (NavScene.Poked, "", 2.8f, 0, 0), (NavScene.Wake, "", 2.6f, 0, 0), (NavScene.Startle, "", 2.1f, 0, 0), (NavScene.Dizzy, "", 4, 0, 0), (NavScene.Fell, "", 2.6f, 0, 0), (NavScene.Bumped, "", 2.4f, 0, 0), (NavScene.Cheer, "", 2.4f, 0, 0), (NavScene.Together, "", 1, 0, 0), (NavScene.Hold, "", 240, 0, 0), (NavScene.Point, "", 9, 0, 0),
+        (NavScene.Course, "", 12, 0, 0), (NavScene.Poked, "", 2.8f, 0, 0), (NavScene.Wake, "", 2.6f, 0, 0), (NavScene.Startle, "", 2.1f, 0, 0), (NavScene.Dizzy, "", 4, 0, 0), (NavScene.Fell, "", 2.6f, 0, 0), (NavScene.Bumped, "", 2.4f, 0, 0), (NavScene.Cheer, "", 2.4f, 0, 0), (NavScene.Together, "", 1, 0, 0), (NavScene.Hold, "", 240, 0, 0), (NavScene.Point, "", 9, 0, 0), (NavScene.Snowed, "", 3, 0, 0), (NavScene.Throw, "", 2.3f, 0, 0),
     ];
     private static float LengthOf(NavScene s) => Book.First(x => x.Scene == s).Length;
 
@@ -43,6 +43,9 @@ internal sealed partial class NavBrain
     private static Vector3 Fore(int s, float x, float y, float z) => new(G(s) * x - 1.7f, -y, z);
     private void Hands(float k, float wide = 0, float hard = 16) { for (int s = 0; s < 2; s++) { b.Hand[s] = Up(s, k, wide); b.HandHard[s] = hard; } b.Wrist[1] = new(0, 0, -70 * k); } // the palms look at the user
     private void Wave(int s, float speed = 11, float wide = 24) { b.Fist(s, 0); b.Wrist[s] = new(0, wide * MathF.Sin(at * speed), s == 1 ? -70 : 0); }
+    /// <summary>A human motion inside of a scene: which one, from what second, how much of the body and of the legs, how fast. A motion that ends lets go by itself.</summary>
+    private void Human(string clip, float from, float on = 1, float legs = 1, float rate = 1) => Human(clip, at - from, on, legs, rate, 0);
+    private void Human(string clip, float t, float on, float legs, float rate, int _) { var c = b.M.Clips[clip]; t *= rate; if (t < 0 || !c.Loop && t > c.Length) return; b.Act = clip; b.ActTime = t; b.ActOn = on; b.ActLegs = legs; }
     private void Fists(float k) { b.Fist(0, k); b.Fist(1, k); }
     private void Joy() { b.Smile = 1; b.Lamp = 1.25f; } private static Vector3 Arc(Vector3 a, Vector3 z, float k, float high) => Vector3.Lerp(a, z, k) + new Vector3(0, 0, 4 * high * k * (1 - k));
     private void Laugh(float k = 1) { b.Smile = 1; b.Sink = .9f * k * MathF.Sin(time * 24); b.Turn("head", -5 * k, 4 * MathF.Sin(time * 8) * k); b.Lamp = 1.2f + .4f * MathF.Sin(time * 24); }
@@ -55,7 +58,7 @@ internal sealed partial class NavBrain
         {
             case NavScene.Hello: Hello(); break; case NavScene.Dance: Dance(); break; case NavScene.Beacon: Beacon(); break; case NavScene.Stars: Starry(); break; case NavScene.Radar: Radar(); break; case NavScene.Twirl: Twirl(); break; case NavScene.Moon: Moon(); break; case NavScene.Fingers: Fingers(); break;
             case NavScene.Thumb: Thumb(); break; case NavScene.Reboot: Reboot(); break; case NavScene.Ball: Ball(dt); break; case NavScene.Sneeze: Sneeze(); break; case NavScene.Race: Race(); break; case NavScene.Gym: Gym(); break; case NavScene.Photo: Photo(); break; case NavScene.Music: Music(); break; case NavScene.Type: Type(dt); break;
-            case NavScene.Course: Course(); break; case NavScene.Poked: Poked(); break; case NavScene.Wake: Waking(); break; case NavScene.Startle: Startle(); break; case NavScene.Dizzy: Dizzy(); break; case NavScene.Fell: Fell(); break; case NavScene.Bumped: Bumped(); break; case NavScene.Cheer: Cheering(); break; case NavScene.Hold: Holding(); break; case NavScene.Point: Pointing(); break;
+            case NavScene.Course: Course(); break; case NavScene.Poked: Poked(); break; case NavScene.Wake: Waking(); break; case NavScene.Startle: Startle(); break; case NavScene.Dizzy: Dizzy(); break; case NavScene.Fell: Fell(); break; case NavScene.Bumped: Bumped(); break; case NavScene.Cheer: Cheering(); break; case NavScene.Hold: Holding(); break; case NavScene.Point: Pointing(); break; case NavScene.Snowed: Snowed(); break; case NavScene.Throw: Throwing(); break;
         }
     }
 
@@ -70,7 +73,7 @@ internal sealed partial class NavBrain
     private void Dance()
     {
         b.Play = "dance"; b.Fade = .5f; b.LookShare = -1; b.Rooted = true; float beat = at * 2 * MathF.PI * 1.875f; bool smile = (int)(at / 1.6f) % 3 != 1; b.Smile = smile ? 1 : 0; if (!smile) { b.Shape = Eyes.Music; b.Tint = NavBody.Ice; } b.Lamp = 1 + .7f * MathF.Pow(.5f + .5f * MathF.Sin(beat), 3); b.LampTint = ((int)(at * 1.875f) % 4) switch { 0 => NavBody.Amber, 1 => NavBody.Pink, 2 => NavBody.Ice, _ => NavBody.Mint };
-        if (At(.1f)) Say("ТАНЦУЕМ!", 3); if (Each(.5f, .3f, 11.4f)) Notes(); if (at > 11.7f) { b.Play = "idle"; b.Shape = Eyes.Round; b.Tint = NavBody.Warm; b.LookShare = 1; b.LookAt = You; Hands(1); Fists(0); Joy(); } if (At(11.75f)) b.Hop(270); if (At(12)) Stars(b.TopNow, 8, 80, Gold);
+        if (at is > 6.4f and < 9.6f) { b.Play = "groove"; b.Fade = .35f; b.Rate = .94f; b.LookShare = .4f; b.LookAt = You; } if (At(.1f)) Say("ТАНЦУЕМ!", 3); if (Each(.5f, .3f, 11.4f)) Notes(); if (at > 11.7f) { b.Play = "idle"; b.Shape = Eyes.Round; b.Tint = NavBody.Warm; b.LookShare = 1; b.LookAt = You; Hands(1); Fists(0); Joy(); } if (At(11.75f)) b.Hop(270); if (At(12)) Stars(b.TopNow, 8, 80, Gold);
     }
 
     /// <summary>A lighthouse: the room gets dark in his eyes, then two beams go round.</summary>
@@ -203,7 +206,7 @@ internal sealed partial class NavBrain
     }
     private void Type(float dt)
     {
-        bool done = at > typedFor; if (demo && !done && (nextTap -= dt) < 0) { nextTap = R(.07f, .2f); presses.Enqueue(time); typedAll++; } while (presses.Count > 8) presses.Dequeue(); if (presses.Count > 0) { presses.Dequeue(); int f = (taps++ % 2) * 4 + rnd.Next(3) + (rnd.Next(7) == 0 ? 1 : 0); press[Math.Min(f, 7)] = 1; b.Bump(-.13f); if (taps % 6 == 0) Emit(Sprite.Star, b.HandNow[taps / 6 % 2] + new Vector3(0, -30, 6), new(R(-14, 14), 0, R(16, 26)), 6, .6f, Sky, 0, 2); }
+        bool done = at > typedFor; if (demo && !done && (nextTap -= dt) < 0) { nextTap = R(.07f, .2f); presses.Enqueue(time); typedAll++; } while (presses.Count > 8) presses.Dequeue(); if (presses.Count > 0) { presses.Dequeue(); int f = (taps++ % 2) * 4 + rnd.Next(3) + (rnd.Next(7) == 0 ? 1 : 0); press[Math.Min(f, 7)] = 1; F.Key(typedAll % 24 == 23); b.Bump(-.13f); if (taps % 6 == 0) Emit(Sprite.Star, b.HandNow[taps / 6 % 2] + new Vector3(0, -30, 6), new(R(-14, 14), 0, R(16, 26)), 6, .6f, Sky, 0, 2); }
         for (int i = 0; i < 8; i++) press[i] *= MathF.Exp(-dt * 13); float k = Smooth(0, .3f, at);
         if (!done)
         {
@@ -235,7 +238,7 @@ internal sealed partial class NavBrain
             case Antenna: if (At(.02f)) { b.Whip(300, 180); Stars(b.TipNow, 6, 80, White); Say("ДЗЫНЬ!", 1.6f); b.Hop(130, .02f); } if (at < 1.1f) { b.Big = 1.22f; b.Turn("head", 0, 9 * MathF.Exp(-at * 3) * MathF.Sin(at * 24)); } else { b.LookAt = b.TipNow; b.Hand[1] = new(-34, 2, 72); b.Lid = .6f; } if (at > 2) { b.LookAt = cur; b.Smile = 1; } break;
             case Lamp: Laugh(In(.05f, 2.5f)); b.Pitch = 9 * In(.05f, 2.4f); b.LampTint = ((int)(at * 5) % 3) switch { 0 => NavBody.Pink, 1 => NavBody.Mint, _ => NavBody.Ice }; b.Lamp = 1.8f; for (int i = 0; i < 2; i++) { b.Hand[i] = Fore(i, 9, 25, 32 + 1.5f * MathF.Sin(at * 22 + i * 3)); b.Fist(i, .3f); } if (At(.1f)) Say("ЩЕКОТНО!", 2); if (Each(.5f, .2f, 2.2f)) b.Hop(R(90, 150), .03f); break;
             case Helmet: if (At(.02f)) { b.Bump(-2.4f); b.Whip(70, 120); Say("ТУК-ТУК?", 1.2f); Stars(b.TopNow, 5, 60, Gold); } b.Turn("head", 13 * MathF.Exp(-at * 5)); if (at < .4f) b.Lid = 0; else if (at < 1.2f) { b.LookAt = new(b.X + g * 14, -60, 150); b.Hand[s] = new(g * 32, -4, 74); b.Lid = .7f; } else { b.Hand[s] = Up(s, .85f); b.Point(s); b.Wrist[s] = new(0, 22 * MathF.Sin(at * 15), 0); b.LidTilt = 9; b.Turn("head", 0, 0, 9 * MathF.Sin(at * 9)); } if (At(1.25f)) Say("НИКОГО НЕТ", 1.4f); break;
-            case Five: { float hit = Smooth(.55f, .7f, at) * (1 - Smooth(.85f, 1.1f, at)); Joy(); if (at < 1.5f) { b.Reach(s, Vector3.Lerp(b.Common(Up(s, .9f, -4)), new(Math.Clamp(cur.X, b.X - 50, b.X + 50), -46, Math.Clamp(cur.Z, 30, 84)), hit), 24); b.Fist(s, 0); } if (At(.68f)) { Stars(b.HandNow[s], 10, 95, Gold); b.Bump(-1.5f); Say("ДАЙ ПЯТЬ!", 1.6f); } if (at > 1.5f) { b.Hand[0] = Fore(0, 23, 24, 46); b.Thumb(0); b.Wrist[0] = new(0, 0, -14); b.Wink = In(1.6f, 2.3f, .12f); } break; }
+            case Five: { float hit = Smooth(.55f, .7f, at) * (1 - Smooth(.85f, 1.1f, at)); Joy(); if (at < 1.5f) { b.Reach(s, Vector3.Lerp(b.Common(Up(s, .9f, -4)), new(Math.Clamp(cur.X, b.X - 50, b.X + 50), -46, Math.Clamp(cur.Z, 30, 84)), hit), 24); b.Fist(s, 0); } if (At(.68f)) { F.Do("clap", .6f); Stars(b.HandNow[s], 10, 95, Gold); b.Bump(-1.5f); Say("ДАЙ ПЯТЬ!", 1.6f); } if (at > 1.5f) { b.Hand[0] = Fore(0, 23, 24, 46); b.Thumb(0); b.Wrist[0] = new(0, 0, -14); b.Wink = In(1.6f, 2.3f, .12f); } break; }
             case Boots: b.Big = at < 1.5f ? 1.2f : 1; b.LookAt = at < 1.6f ? new Vector3(b.X, -70, 0) : cur; if (at < 1.6f) { for (int i = 0; i < 2; i++) { float p = Math.Max(0, MathF.Sin(at * 15 + i * MathF.PI)); b.Foot[i] = new(1, 2 * p, 6 * p); b.FootTilt[i] = new(-10 * p, 0, 0); b.Swing(i, 30 + 14 * MathF.Sin(at * 15 + i * 3)); } if (Each(.42f, .05f, 1.5f)) Puffs(30, 2); } else b.Smile = 1; if (At(.05f)) { b.Hop(210, .02f); Say("ОЙ-ОЙ!", 1.4f); } break;
             case Spin: if (at < .8f) { b.Spin = g * 820; b.LookShare = -1; b.Sink = -1; } else { b.Face = 0; b.Smile = 1; Hands(In(.8f, 2.4f, .25f)); Fists(0); b.Roll = 7 * MathF.Exp(-(at - .8f) * 2) * MathF.Sin(at * 10); } if (At(.02f)) { Say("УИ-И-И!", 1.4f); Puffs(50, 4); } if (At(.95f)) Stars(b.TopNow, 7, 75, Gold); break;
             default: b.Hand[1] = new(-31, -18, 73); b.Fist(1, 0); b.HandHard[1] = 22; b.Sink = -1.4f; b.Turn("head", -3); b.Lid = 1; if (At(.1f)) Say("ТАК ТОЧНО!", 1.8f); if (At(.35f)) { b.Bump(-1.4f); b.Whip(30); } if (at > 1.7f) { b.Hand[1] = null; b.Smile = 1; } break;
@@ -248,7 +251,7 @@ internal sealed partial class NavBrain
     }
     private void Startle()
     {
-        float k = In(0, 1.4f, .15f); int side = cur.X > b.X ? -1 : 1; b.LookAt = cur; b.Big = 1 + .3f * k; b.Pitch = -9 * k; b.Roll = side * 6 * k; b.Tint = NavBody.Ice; for (int s = 0; s < 2; s++) { b.Hand[s] = Up(s, .9f * k); b.HandHard[s] = 24; } Fists(0); if (At(.01f)) { b.Hop(280, .01f); Sign(Sprite.Bang, Gold, 34); Say("!!!", 1); Velocity.X += side * 90 * Px; b.Whip(side * 160); } if (at > 1.4f) { b.Lid = .7f; b.LidTilt = 7; }
+        float k = In(0, 1.4f, .15f); int side = cur.X > b.X ? -1 : 1; b.LookAt = cur; b.Big = 1 + .3f * k; b.Pitch = -9 * k; b.Roll = side * 6 * k; b.Tint = NavBody.Ice; for (int s = 0; s < 2; s++) { b.Hand[s] = Up(s, .9f * k); b.HandHard[s] = 24; } Fists(0); if (At(.01f)) { b.Hop(280, .01f); Sign(Sprite.Bang, Gold, 34); Say("!!!", 1); Velocity.X += side * 90 * Px; b.Whip(side * 160); } if (at > 1.4f) { b.Lid = .7f; b.LidTilt = 7; Human("talk", 1.4f, .7f); }
     }
     private void Dizzy()
     {
@@ -257,6 +260,6 @@ internal sealed partial class NavBrain
     }
     private void Fell()
     {
-        float d = 1 - Smooth(.9f, 1.3f, at); b.Sink = 5 * d; b.LookShare = at < 1.3f ? -1 : 1; b.LookAt = You; b.Turn("head", 9 * d); if (at < 1) { b.Shape = Eyes.Cross; b.Tint = NavBody.Amber; } for (int s = 0; s < 2; s++) { b.Foot[s] = new(7 * d, 0, 0); b.Swing(s, 40 * d); } if (At(.05f)) { Stars(b.TopNow, 7, 60, Gold); Say("БУМ!", 1.2f); } if (at > 1.2f) { b.Turn("head", 0, 0, 16 * MathF.Sin(at * 26) * In(1.2f, 1.9f, .15f)); if (At(1.25f)) { Puffs(26, 4); b.Hop(120); } } if (at > 1.9f) { b.Smile = 1; } if (At(1.9f)) Say("ЦЕЛ!", .7f);
+        float d = 1 - Smooth(.9f, 1.3f, at); b.Sink = 5 * d; b.LookShare = at < 1.3f ? -1 : 1; b.LookAt = You; b.Turn("head", 9 * d); Human("land", .55f, 1, .8f, .85f); if (at < 1) { b.Shape = Eyes.Cross; b.Tint = NavBody.Amber; } for (int s = 0; s < 2; s++) { b.Foot[s] = new(7 * d, 0, 0); b.Swing(s, 40 * d); } if (At(.05f)) { Stars(b.TopNow, 7, 60, Gold); Say("БУМ!", 1.2f); } if (at > 1.2f) { b.Turn("head", 0, 0, 16 * MathF.Sin(at * 26) * In(1.2f, 1.9f, .15f)); if (At(1.25f)) { Puffs(26, 4); b.Hop(120); } } if (at > 1.9f) { b.Smile = 1; } if (At(1.9f)) Say("ЦЕЛ!", .7f);
     }
 }

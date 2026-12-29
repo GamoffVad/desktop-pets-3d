@@ -11,7 +11,7 @@ internal abstract class Mind
 {
     public Vector2 Position, Velocity; public float Size = 480;             // middle of the picture; picture height in pixels
     public (float L, float T, float R, float B) Area = (0, 0, 1920, 1040);  // where the pet may go
-    public bool Follow = true, Wander = true, CapAlways, Dragged; public Vector2 DragTo; public Mood UserMood = Mood.Bored; public Func<(float L, float T, float R, float B)?>? Window;
+    public bool Follow = true, Wander = true, Dragged; public Vector2 DragTo; public Mood UserMood = Mood.Bored; public Func<(float L, float T, float R, float B)?>? Window;
     public Mood Mood { get; protected set; } public bool Asleep { get; protected set; }
     /// <summary>Its menu is open: it stays where it is and pays attention.</summary>
     public bool Attend { get; protected set; }
@@ -59,7 +59,7 @@ internal sealed class Pet
 
     public void Close() => stop = true;
     public void Do(Action<Mind> a) { lock (mind) a(mind); Keep(); }
-    public void Obey() { var s = zoo.Set; lock (mind) { mind.Follow = s.Follow; mind.Wander = s.Wander; mind.CapAlways = s.Cap; } Top(s.Top); }
+    public void Obey() { var s = zoo.Set; lock (mind) { mind.Follow = s.Follow; mind.Wander = s.Wander; } Top(s.Top); }
     public void Stroke() => Interlocked.Increment(ref strokes);
     /// <summary>The body on the screen, in pixels.</summary>
     public Rect Box() { lock (mind) { var b = mind.Body; return new(b.L, b.T, b.R - b.L, b.B - b.T); } }

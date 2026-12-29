@@ -10,7 +10,7 @@ internal sealed partial class Brain
     public override Seen Show(double now)
     {
         float k = Px; var c = Clamp(Position); Vector2 To(Vector3 p) => new(p.X * k, (Renderer.FocusZ - p.Z) * k); Bubble B(float x, float z, float r) => new(x * k, (Renderer.FocusZ - z) * k, r * k);
-        return new() { Id = "robot", When = now, At = Position, V = Velocity, Px = k, Wide = 48, Shape = [B(-13, 100, 35), B(13, 100, 35), B(-15, 44, 28), B(15, 44, 28)], Head = To(new(0, 0, 98)), Top = To(new(0, 0, 137)), HandL = To(Hand(true)), HandR = To(Hand(false)), Core = To(new(0, 0, 60)), Feet = 84 * k, State = State, Asleep = Asleep, Dragged = Dragged, Attend = Attend, Stands = true, Wander = Wander, Mood = Mood, Value = DieValue, Area = Area, Floor = (Area.L, Area.R),
+        return new() { Id = "robot", When = now, At = Position, V = Velocity, Px = k, Wide = 48, Shape = [B(-13, 100, 35), B(13, 100, 35), B(-15, 44, 28), B(15, 44, 28)], Head = To(new(0, 0, 98)), Top = To(new(0, 0, 137)), HandL = To(Hand(true)), HandR = To(Hand(false)), Core = To(new(0, 0, 60)), Crown = To(Vector3.Transform(new Vector3(0, 0, 131), Pose.HeadNow)), Tilt = MathF.Atan2(Pose.HeadNow.M31, Pose.HeadNow.M33) * 57.3f, Feet = 84 * k, State = State, Asleep = Asleep, Dragged = Dragged, Attend = Attend, Stands = true, Wander = Wander, Mood = Mood, Value = DieValue, Area = Area, Floor = (Area.L, Area.R),
             Free = scene is null && !Dragged && !Attend && !Asleep && DieClock < 0 && !hasTarget && spin <= 0 && Pose.Emote is null, Give = Dragged ? new(.02f, .02f) : Attend ? new(.006f, .006f) : scene is Scene.Perch or Scene.Peek ? new(.25f, .25f) : new(1, 1), Wall = new(Position.X <= Area.L + 80 * k ? -1 : Position.X >= Area.R - 80 * k ? 1 : 0, Position.Y >= c.Y - .5f && Position.Y >= Area.B - 110 * k ? 1 : Position.Y <= Area.T + 74 * k ? -1 : 0) };
     }
     public override void Nudge(Vector2 s) { Position += s; if (scene is not null && !hasTarget) home += s; }
@@ -18,13 +18,14 @@ internal sealed partial class Brain
 
     public override void Hit(Knock h)
     {
-        whip = new(Math.Clamp(h.From.X * h.Speed * .35f, -70, 70), 25); hitFrom = h.From; if (Dragged || h.Speed < 45) { watchFor = Math.Max(watchFor, 1.4f); return; }
+        whip = new(Math.Clamp(h.From.X * h.Speed * .35f, -70, 70), 25); hitFrom = h.From; if (Dragged || h.Speed < 45) { watchFor = Math.Max(watchFor, 1.4f); return; } F.Bump(h.Speed);
         if (scene == Scene.Together) { if (duoKind == Duo.Chase) { spin = 360; Sparkles(new(-h.From.X * 46, -20, 80), 8, 80, new(1.7f, 1.15f, .35f)); } return; }
         Sparkles(new(-h.From.X * 46, -30, 78), h.Speed > 150 ? 12 : 6, 80, new(1.7f, 1.15f, .35f)); if (Asleep) { Wake(); return; } if (hitCool > 0) return; hitCool = 3; if (Attend || DieClock >= 0) return; hasTarget = false; if (h.Speed > 330) { spin = 360; dizzy = 0; Begin(Scene.Dizzy); } else { if (h.Speed > 190) spin = 360; Begin(Scene.Bumped); flavour = rnd.Next(3); }
     }
 
     public override void Notice(string what, Seen who)
     {
+        if (what.StartsWith("snow:")) { Snowy(what[5..], who); return; }
         if (what is "pass" or "leap") { if (!Dragged && !Attend) { passFor = 2.4f; if (what == "leap") leapFor = 1.2f; watchFor = 2.5f; } return; }
         if (what.StartsWith("aside:")) { if (!Dragged && !Attend && !Asleep && DieClock < 0) { watchFor = 14; if (Company.Aside(what, Position.X, 84 * Px, Area.L + 80 * Px, Area.R - 80 * Px, out bool stuck) is { } x) { EndScene(); Crew!.Stay(this); FlyTo(new(x, Math.Min(Position.Y, Area.B - 130 * Px))); clumsy = false; } else if (stuck) { Crew!.Stay(this); EndScene(); FlyTo(new(Position.X, Math.Max(Area.T + 90 * Px, who.At.Y + who.Feet - 330 * Px))); } } return; }
         if (what == "left") { if (!Dragged && !Asleep) Sign(Sprite.Ask, 28, new(.5f, 1.2f, 1.7f)); return; } if (what is "begin:dragged" or "begin:Fell" or "begin:Dizzy" or "begin:Bumped" or "begin:Reboot") watchFor = 3; if (what is "begin:Dance" or "begin:Twirl" or "begin:Moon" or "begin:Stars" or "begin:Beacon") watchFor = Math.Max(watchFor, rnd.Next(2) == 0 ? 4 : 0);
@@ -144,7 +145,7 @@ internal sealed partial class NavBrain
     public override Seen Show(double now)
     {
         float k = Px; Vector2 To(Vector3 p) => new(p.X * k, (Middle - p.Z) * k); float x = b.X, z = b.Z; Bubble B(float dx, float dz, float r) => new((x + dx) * k, (Middle - z - dz) * k, r * k); bool grounded = standing && !Dragged; float l = Left, r = Right;
-        return new() { Id = "navigator", When = now, At = Position, V = Velocity, Px = k, Wide = 28, Shape = [B(-7, 77, 21), B(4, 77, 21), B(-10, 36, 19), B(7, 36, 19), B(-1.7f, 14, 14)], Head = To(b.EyeNow), Top = To(b.TopNow), HandL = To(b.HandNow[1]), HandR = To(b.HandNow[0]), Core = To(b.Heart), Feet = Middle * k, State = State, Asleep = Asleep, Dragged = Dragged, Attend = Attend, Stands = standing, Leaps = leapAt >= 0, Wander = Wander, Mood = Mood, Area = Area, Floor = (l, r), Lean = b.Lean, Ball = Pose.Ball is { } q ? Position + To(new(q.M41, q.M42, q.M43)) : null,
+        return new() { Id = "navigator", When = now, At = Position, V = Velocity, Px = k, Wide = 28, Shape = [B(-7, 77, 21), B(4, 77, 21), B(-10, 36, 19), B(7, 36, 19), B(-1.7f, 14, 14)], Head = To(b.EyeNow), Top = To(b.TopNow), HandL = To(b.HandNow[1]), HandR = To(b.HandNow[0]), Core = To(b.Heart), Feet = Middle * k, Crown = To(b.TopNow - new Vector3(0, 0, 4)), Tilt = b.Lean, State = State, Asleep = Asleep, Dragged = Dragged, Attend = Attend, Stands = standing, Leaps = leapAt >= 0, Wander = Wander, Mood = Mood, Area = Area, Floor = (l, r), Lean = b.Lean, Ball = Pose.Ball is { } q ? Position + To(new(q.M41, q.M42, q.M43)) : null,
             Free = scene is null && standing && leapAt < 0 && !Dragged && !Attend && !Asleep && !walking && shakeAt < 0 && hopFor < .7f && !petted, Give = Dragged ? new(.02f, .02f) : Attend ? new(.006f, 0) : new(.62f, grounded ? 0 : .62f), Wall = new(Position.X <= l + 1 ? -1 : Position.X >= r - 1 ? 1 : 0, 0) };
     }
     public override void Nudge(Vector2 s) { Position.X += s.X; if (!standing || Dragged) Position.Y += s.Y; else if (!onWindow) Position.X = Math.Clamp(Position.X, Left, Right); }
@@ -152,14 +153,15 @@ internal sealed partial class NavBrain
 
     public override void Hit(Knock h)
     {
-        b.Whip(Math.Clamp(h.From.X * h.Speed * 1.2f, -260, 260), 60); b.Bump(-Math.Min(h.Speed / 90, 2.5f)); hitFrom = h.From; if (Dragged || h.Speed < 26) { watchFor = Math.Max(watchFor, 1.4f); return; }
+        b.Whip(Math.Clamp(h.From.X * h.Speed * 1.2f, -260, 260), 60); b.Bump(-Math.Min(h.Speed / 90, 2.5f)); hitFrom = h.From; if (Dragged || h.Speed < 26) { watchFor = Math.Max(watchFor, 1.4f); return; } F.Bump(h.Speed);
         var at_ = new Vector3(b.X - h.From.X * 24, -40, 62); if (scene == NavScene.Together) { if (duet?.Kind == Duo.Chase && at < 4.4f) { Say("ПОЙМАЛ!", 1.4f); Stars(at_, 7, 80, Gold); } return; }
         Stars(at_, h.Speed > 90 ? 10 : 5, 75, Gold); if (Asleep) { Wake(); return; } if (hitCool > 0 || Attend || !standing) return; hitCool = 3; walking = false; if (h.Speed > 190) { b.Throw(h.Speed * .45f); Begin(NavScene.Dizzy); } else Begin(NavScene.Bumped);
     }
 
     public override void Notice(string what, Seen who)
     {
-        if (what == "pass") { if (who.Id == "rover" && (scene != NavScene.Together || duet is { T0: null }) && standing && leapAt < 0) { int to = who.At.X >= Position.X ? 1 : -1; watchFor = 2.5f; if (!Leap(to) && !Attend && !Asleep && !Dragged && scene is null or NavScene.Together && MathF.Abs(who.At.X - Position.X) < 47 * who.Px + 120 * Px) Walk(Position.X - to * 170 * Px, 130); } return; } // no room to land behind it: he goes back, and it follows
+        if (what.StartsWith("snow:")) { Snowy(what[5..], who); return; }
+        if (what == "pass") { if (who.Id == "rover" && (scene != NavScene.Together || duet is { T0: null }) && standing && leapAt < 0) { int to = who.At.X >= Position.X ? 1 : -1; watchFor = 2.5f; bool over = Leap(to); if (over && scene == NavScene.Together && walking && (goalX - who.At.X) * to < 0) walking = false; /* the place he had gone back to is forgotten, or they leap over each other for ever */ if (!over && !Attend && !Asleep && !Dragged && scene is null or NavScene.Together && MathF.Abs(who.At.X - Position.X) < 47 * who.Px + 120 * Px) Walk(Position.X - to * 170 * Px, 130); } return; } // no room to land behind it: he goes back, and it follows
         if (what.StartsWith("aside:")) { if (!Dragged && !Attend && !Asleep && standing) { watchFor = 14; if (Company.Aside(what, Position.X, Side * Px, Left, Right, out bool stuck) is { } x) { EndScene(); Crew!.Stay(this); Walk(x, Math.Clamp(MathF.Abs(x - Position.X) / Px / 2.6f, 150, 280)); clumsy = false; } else if (stuck) Crew!.Stay(this); } return; }
         if (what == "left") { if (!Dragged && !Asleep && standing) { Say("ТЫ КУДА?", 1.6f); Sign(Sprite.Ask, Sky); } return; } if (what is "begin:dragged" or "begin:Dizzy" or "begin:Bumped" or "begin:Shiver") watchFor = 3; if (what is "begin:Dance" or "begin:Flip" or "begin:Barrel" or "begin:Juggle" or "begin:Balloon" or "begin:Umbrella" or "begin:Butterfly") watchFor = Math.Max(watchFor, rnd.Next(2) == 0 ? 5 : 0);
         if (scene is not null || Attend || Asleep || Dragged || !standing || walking || noticeCool > 0 || petted || rnd.Next(3) == 0) return;
@@ -209,8 +211,8 @@ internal sealed partial class NavBrain
     private void LeapPose()
     {
         float u = (leapAt - Crouch) / LeapLong; int d = MathF.Sign(leapTo - leapFrom); b.Face = d * 50; b.Big = 1.2f; b.Smile = u > .2f ? 1 : 0; b.LookAt = new Vector3(b.X + d * 170, -120, u < .5f ? 70 : 20);
-        if (u <= 0) { b.Sink = 6; b.Pitch = 9; for (int s = 0; s < 2; s++) { b.Swing(s, -34); b.Fist(s, 1); } return; }
-        b.Rooted = true; b.Pitch = 14 * (u - .35f); b.Roll = -d * 7 * MathF.Cos(u * MathF.PI); for (int s = 0; s < 2; s++) { b.Swing(s, 96 - 40 * u, 26); b.Fist(s, .1f); } b.Dangle = Math.Max(b.Dangle, .8f * MathF.Sin(MathF.PI * Math.Clamp(u, 0, 1)));
+        if (u <= 0) { b.Sink = 6; b.Pitch = 9; Human("leap", leapAt, 1, 1, 1, 0); for (int s = 0; s < 2; s++) b.Fist(s, 1); return; }
+        b.Rooted = true; b.Pitch = 14 * (u - .35f); b.Roll = -d * 7 * MathF.Cos(u * MathF.PI); Human(u < .3f ? "leap" : "fly", leapAt, 1, 1, u < .3f ? 1.4f : 1, 0); for (int s = 0; s < 2; s++) { b.Swing(s, 40 - 20 * u, 14); b.Fist(s, .1f); } b.Dangle = Math.Max(b.Dangle, .8f * MathF.Sin(MathF.PI * Math.Clamp(u, 0, 1)));
     }
 
     private void Together(float dt)
@@ -224,7 +226,7 @@ internal sealed partial class NavBrain
         {
             case Duo.Hello:
             {
-                float k = In(.15f, 2.7f); b.Face = side * 24; Joy(); if (k > .05f) { b.Hand[far] = Up(far) + new Vector3(3 * MathF.Sin(at * 11), 0, 0); b.HandHard[far] = 20; Wave(far); } b.Roll = side * 4 * k; if (At(.1f)) Say(d.Seed % 2 == 0 ? "ПРИВЕТ, 20!" : "КАК ДЕЛА?", 2.6f); if (At(.4f)) b.Hop(200); if (At(2)) Hearts(2); b.Turn("head", 10 * In(2.7f, 3.4f)); break;
+                float k = In(.15f, 2.7f); b.Face = side * 24; Joy(); if (k > .05f) { b.Hand[far] = Up(far) + new Vector3(3 * MathF.Sin(at * 11), 0, 0); b.HandHard[far] = 20; Wave(far); } b.Roll = side * 4 * k; if (At(.1f)) Say(d.Seed % 2 == 0 ? "ПРИВЕТ, 20!" : "КАК ДЕЛА?", 2.6f); if (At(.4f)) b.Hop(200); if (At(2)) Hearts(2); b.Turn("head", 10 * In(2.7f, 3.4f)); if (at > .4f) Human("talk", .4f, .7f, .2f); break;
             }
             case Duo.Five:
             {
@@ -275,14 +277,14 @@ internal sealed partial class NavBrain
     private void Bumped()
     {
         float d = MathF.Exp(-at * 4.5f), way_ = hitFrom.X >= 0 ? 1 : -1; int s = way_ > 0 ? 1 : 0; b.LookAt = Mate is { } m ? See(m, m.Head) : You; b.Roll = way_ * 15 * d * MathF.Cos(at * 9); b.Turn("head", 0, way_ * 9 * d); b.Rooted = at < .9f; for (int i = 0; i < 2; i++) if (at < .8f) b.Swing(i, 46 * In(0, .8f, .12f) + 12 * MathF.Sin(at * 17 + i * 2)); if (at < .8f) { b.Big = 1.22f; b.Lamp = 1.6f; }
-        if (At(.02f)) { Say((flavour % 5) switch { 0 => "ОЙ!", 1 => "БДЫЩ!", 2 => "ЭЙ!", 3 => "ПАРДОН!", _ => "БАМ!" }, 1.3f); Puffs(40, 4); }
+        Human(flavour % 2 == 0 ? "hitchest" : "hithead", 0, 1, 1, .62f); if (At(.02f)) { Say((flavour % 5) switch { 0 => "ОЙ!", 1 => "БДЫЩ!", 2 => "ЭЙ!", 3 => "ПАРДОН!", _ => "БАМ!" }, 1.3f); Puffs(40, 4); }
         if (at is > .8f and < 1.9f) { if (flavour % 2 == 0) { b.Hand[1] = new(-31, 0, 74 + 2 * MathF.Sin(at * 13)); b.Lid = .65f; } else { b.Hand[s] = Up(s, .85f); b.Point(s); b.Wrist[s] = new(0, 20 * MathF.Sin(at * 15), 0); b.LidTilt = 10; } } if (at > 1.7f) b.Smile = 1;
     }
     /// <summary>A word for the other one: he claps, warns or wishes good health.</summary>
     private void Cheering()
     {
         var o = Mate; b.LookAt = o is null ? You : See(o, o.Head); int near = o is null || o.At.X > Position.X ? 0 : 1; b.Face = o is null ? null : (near == 0 ? 1 : -1) * 20; float k = In(.1f, 2.3f); if (At(.05f)) Say(cheer, 2.1f);
-        switch (cheer)
+        if (k > .05f) Human("talk", 0, .8f, .3f); switch (cheer)
         {
             case "БРАВО!" or "ЛОВКО!": Joy(); if (k > .05f) for (int s = 0; s < 2; s++) { b.Hand[s] = Fore(s, 5 + 8 * MathF.Abs(MathF.Sin(at * 13)), 28, 52); b.HandHard[s] = 30; b.Fist(s, 0); } if (At(.3f)) b.Hop(200); break;
             case "ЭЙ! ПУСТИ!": b.Big = 1.2f; b.LidTilt = 6; if (k > .05f) { Hands(k, 0, 20); Fists(.3f + .3f * MathF.Sin(at * 12)); } if (Each(.55f, .1f, 1.9f)) b.Hop(190, .04f); break;

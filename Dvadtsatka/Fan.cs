@@ -191,15 +191,16 @@ internal sealed class Fan : FrameworkElement, IDesk
     internal void Choose(int n) { keys = true; mouse = Mouse.GetPosition(this); n = Math.Clamp(n, 0, deck.Count - 1); Keyboard.Focus(deck[n]); if (rings is not null) goal = Bound(n / Page); else if (n < goal - Half) goal = Bound(n + Half); if (rings is null && n > goal + Half) goal = Bound(n - Half); Stir(); }
 
     // ---- window
-    internal void Launch(FanCard c) { if (closing) return; if (!set.Open(c.Fav)) { say = $"Не удалось открыть: {c.Fav.Name}"; said = 4; Bar(); InvalidateVisual(); Stir(); return; } chosen = c; Launched = true; Close(false); }
+    internal void Launch(FanCard c) { if (closing) return; if (!set.Open(c.Fav)) { say = $"Не удалось открыть: {c.Fav.Name}"; said = 4; Bar(); InvalidateVisual(); Stir(); return; } chosen = c; Launched = true; Sounds.Touch("star", .3f); Close(false); }
     internal void Show()
     {
+        Sounds.Touch("holo", .36f);
         var p = new HwndSourceParameters("Любимое") { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 | 8, PositionX = (int)Math.Round(Origin.X * dpi), PositionY = (int)Math.Round(Origin.Y * dpi), Width = (int)Math.Ceiling(Width * dpi), Height = (int)Math.Ceiling(Height * dpi), UsesPerPixelOpacity = true, TreatAncestorsAsNonClientArea = false };
         source = new HwndSource(p) { SizeToContent = SizeToContent.Manual }; source.CompositionTarget!.BackgroundColor = Colors.Transparent; Shape(); source.RootVisual = this; source.AddHook(Hook); Native.SetWindowPos(source.Handle, -1, p.PositionX, p.PositionY, p.Width, p.Height, 0x0040); LayeredWindow.SetForegroundWindow(source.Handle); Keyboard.Focus(this); Stir();
     }
     private nint Hook(nint w, int m, nint a, nint b, ref bool done) { if (m is 0x0201 or 0x0204 && VisualTreeHelper.HitTest(this, new((short)(b & 0xFFFF) / dpi, (short)(b >> 16 & 0xFFFF) / dpi)) is null) { done = true; Close(true); return 0; } /* a click into the light, past all balls */ if (m == 0x0006 && (a & 0xFFFF) == 0) Close(false); return 0; }
     /// <summary>byHand: the person closed it, so the program that was in front before gets the keyboard back.</summary>
-    internal bool ByHand { get; private set; } internal void Close(bool byHand = true) { if (closing) return; closing = true; ByHand = byHand; if (source is null) { End(); return; } Stir(); }
+    internal bool ByHand { get; private set; } internal void Close(bool byHand = true) { if (closing) return; closing = true; ByHand = byHand; if (source is null) { End(); return; } if (!Launched) Sounds.Touch("whoosh", .12f, 1.3f); Stir(); }
     private void End() { ticking = false; CompositionTarget.Rendering -= Frame; var s = source; source = null; Closed?.Invoke(); s?.Dispose(); }
     /// <summary>For pictures: as it is when everything has come to rest.</summary>
     internal void Ready(double k = 1) { open = k; gap = gapTo; glow = k < 1 ? 1 : 0; pos = goal; foreach (var c in cards.Values) { c.On = c.Index >= 0 ? 1 : 0; if (c.Index >= 0) { c.At = Stand(c); if (rings is not null) c.Spot = rings.Slot(c.Index, deck.Count); } } Shape(); InvalidateVisual(); }

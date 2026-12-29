@@ -73,7 +73,7 @@ internal sealed unsafe class Renderer : Stage
         var view = Matrix4x4.CreateLookAt(eye, at, Vector3.UnitZ) * Matrix4x4.CreatePerspectiveFieldOfView(fov, aspect, dist - 200, dist + 200);
         var key = Vector3.Normalize(new Vector3(-.55f, -.62f, .72f)); var light = Matrix4x4.CreateLookAt(at + key * 200, at, Vector3.UnitZ) * Matrix4x4.CreateOrthographic(230, 230, 20, 380);
         var die = Matrix4x4.CreateScale(17 * p.Die) * Matrix4x4.CreateFromYawPitchRoll(p.DieSpin * .7f, p.DieSpin, p.DieSpin * .4f) * Matrix4x4.CreateTranslation(p.DieAt);
-        var f = new Frame { ViewProj = view, LightProj = light, Eye = new(eye, 1), Morph = new(p.Blink, p.Open, p.Happy, 0), Fx = new(p.Time, p.Glow, p.Thrust, p.Die), Die0 = new(dieColor, 1), DieWorld = die, Size = new(1f / W, 1f / H, 2f / w, 2f / h), Tint = p.Tint, CutA = Edge(p.Cuts[0]), CutB = Edge(p.Cuts[1]) };
+        var f = new Frame { Scene = p.Light, ViewProj = view, LightProj = light, Eye = new(eye, 1), Morph = new(p.Blink, p.Open, p.Happy, 0), Fx = new(p.Time, p.Glow, p.Thrust, p.Die), Die0 = new(dieColor, 1), DieWorld = die, Size = new(1f / W, 1f / H, 2f / w, 2f / h), Tint = p.Tint, CutA = Edge(p.Cuts[0]), CutB = Edge(p.Cuts[1]) };
         // HLSL reads matrices column by column, System.Numerics stores rows: transpose once here
         f.ViewProj = Matrix4x4.Transpose(f.ViewProj); f.LightProj = Matrix4x4.Transpose(f.LightProj); f.DieWorld = Matrix4x4.Transpose(f.DieWorld); ctx.UpdateSubresource(f, cbFrame);
         Span<Matrix4x4> bones = stackalloc Matrix4x4[32]; bones.Fill(Matrix4x4.Identity); for (int i = 0; i < rig.Palette.Length; i++) bones[i] = Matrix4x4.Transpose(rig.Palette[i]);

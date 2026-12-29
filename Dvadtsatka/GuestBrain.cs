@@ -35,17 +35,18 @@ internal sealed class GuestBrain : Mind
     internal float Lasts(Act a) => a.Length > 0 ? a.Length : m.Moves.TryGetValue(a.Clip, out var c) ? c.Length : ReadyLong(a.Clip.Length > 0 ? a.Clip : a.Id);
     private void Begin(Act a) { walking = false; goal = null; act = a; actAt = 0; said = signed = false; if (m.Moves.TryGetValue(a.Clip, out var c)) Set(c, .22f, a.Length > c.Length + .1f); else Pick("idle"); recent.Enqueue(a.Id); while (recent.Count > Math.Min(6, Self.Acts.Count / 2)) recent.Dequeue(); }
     private void End() { if (act is null) return; act = null; Pick("idle", .3f); idleIn = R(6, 16); }
-    private void Say(string s, float sec = 2.2f) { if (s.Length == 0) return; say = s; sayLeft = sec; } private void Say(string key, string or) { var l = Self.Say(key); Say(l.Length > 0 ? l[rnd.Next(l.Length)] : or); }
+    private readonly Foley F = new(1.05f);
+    private void Say(string s, float sec = 2.2f) { if (s.Length == 0) return; F.Talk(s.ToUpper()); say = s; sayLeft = sec; } private void Say(string key, string or) { var l = Self.Say(key); Say(l.Length > 0 ? l[rnd.Next(l.Length)] : or); }
     private void Sign(string what, int n = 1)
     {
-        (int Cell, Vector3 C, float Size)? s = what switch { "star" => (Sprite.Star, new(1.7f, 1.2f, .4f), 15), "heart" => (Sprite.Heart, new(1.7f, .35f, .5f), 17), "note" => (Sprite.Note, new(.5f, 1.3f, 1.7f), 17), "bang" => (Sprite.Bang, new(1.7f, 1.1f, .3f), 24), "ask" => (Sprite.Ask, new(.6f, 1.2f, 1.7f), 24), "z" => (Sprite.Z, new(.7f, 1, 1.5f), 15), "dots" => (Sprite.Dots, new(1, 1.1f, 1.2f), 18), "drop" => (Sprite.Drop, new(.4f, .9f, 1.6f), 12), "puff" => (Sprite.Puff, new(.9f, .9f, .9f), 22), _ => null }; if (s is not { } q) return;
+        (int Cell, Vector3 C, float Size)? s = what switch { "star" => (Sprite.Star, new(1.7f, 1.2f, .4f), 15), "heart" => (Sprite.Heart, new(1.7f, .35f, .5f), 17), "note" => (Sprite.Note, new(.5f, 1.3f, 1.7f), 17), "bang" => (Sprite.Bang, new(1.7f, 1.1f, .3f), 24), "ask" => (Sprite.Ask, new(.6f, 1.2f, 1.7f), 24), "z" => (Sprite.Z, new(.7f, 1, 1.5f), 15), "dots" => (Sprite.Dots, new(1, 1.1f, 1.2f), 18), "drop" => (Sprite.Drop, new(.4f, .9f, 1.6f), 12), "puff" => (Sprite.Puff, new(.9f, .9f, .9f), 22), _ => null }; if (s is not { } q) return; if (what is "bang") F.Chirp("wow"); else if (what is "ask") F.Chirp("ask"); else if (what is "star") F.Spark(n * 2); else if (what is "heart") F.Heart();
         for (int i = 0; i < n; i++) if (Pose.Sprites.Count < 40) Pose.Sprites.Add(new() { P = topNow + new Vector3(R(-9, 9), -18, R(-6, 5)), V = new(R(-13, 13), 0, R(12, 24)), Cell = q.Cell, Size = q.Size * R(.8, 1.15), Life = R(1.1, 1.8), Colour = q.C, Turn = R(-.25, .25), Spin = R(-.4, .4) });
     }
 
     // ---- what the person does
     private void Up() { still = 0; if (!Asleep) return; Asleep = false; Sign("bang"); Say("wake", ""); squashV = 3; Pick("idle"); }
     public override void Wake() => Up(); public override void SetMood(Mood v) { UserMood = Mood = v; moodLeft = 0; if (v != Mood.Sleepy) Up(); else still = Math.Max(still, 40); } private void Feel(Mood v, float s) { Mood = v; moodLeft = s; }
-    public override void Poke() { if (Asleep) { Up(); return; } if (holding) return; still = 0; Feel(Mood.Happy, 5); Say("poke", ""); if (For("poke") is { } c) { act = new("poke", "", c.Name, 0, "", 0, "", 0, false); actAt = 0; said = signed = true; walking = false; goal = null; Set(c, .15f, false); } else { if (z <= 0) vz = 150; squashV -= 4; Sign("star", 3); } }
+    public override void Poke() { if (Asleep) { Up(); return; } if (holding) return; still = 0; Feel(Mood.Happy, 5); Say("poke", ""); if (For("poke") is { } c) { act = new("poke", "", c.Name, 0, "", 0, "", 0, false); actAt = 0; said = signed = true; walking = false; goal = null; Set(c, .15f, false); } else { if (z <= 0) { vz = 150; F.Hop(); } squashV -= 4; Sign("star", 3); } }
     public override void Main() => Demo(Self.MainAct); public override void Demo(string id) { if (Self.Acts.FirstOrDefault(a => a.Id == id) is { } a) { Up(); Release(); Begin(a); } } public override void Calm() { Up(); act = null; walking = false; goal = null; Release(); Pick("idle"); }
     public override void Come(Vector2 c) { Up(); Release(); act = null; float side = c.X > Position.X ? -1 : 1; Walk(c.X + side * (wide + 24) * Px); Say("come", ""); }
     public override void Typed(int n) { if (n <= 0) return; typed += n; if (typeLast > 1.2f && typed < 3) { typeLast = typeLast > 3 ? 1.3f : typeLast; return; } typeLast = 0; still = 0; bounce = 1; if (act is null && !walking && !holding && !Dragged && !Asleep) Pick("type"); }
@@ -71,9 +72,10 @@ internal sealed class GuestBrain : Mind
             Give = Dragged ? new(.02f, .02f) : Attend || holding ? new(.02f, 0) : falling ? new(1, .6f) : new(1, 0), Wall = new(Position.X <= l + .5f ? -1 : Position.X >= r - .5f ? 1 : 0, ground ? 1 : 0) };
     }
     public override void Nudge(Vector2 s) { Position += s; Position = Clamp(Position); if (!walking && !Dragged && !falling) push += s.X; if (goal is { } g && MathF.Abs(s.X) > .2f) stuck += .02f; }
-    public override void Hit(Knock h) { if (Dragged) return; if (h.Speed > 45) { tiltV += Math.Clamp(h.From.X * h.Speed, -260, 260); Sign("star", h.Speed > 150 ? 4 : 2); if (Asleep) Up(); else if (h.Speed > 110) Say("ouch", ""); } }
+    public override void Hit(Knock h) { if (Dragged) return; if (h.Speed > 45) { F.Bump(h.Speed); tiltV += Math.Clamp(h.From.X * h.Speed, -260, 260); Sign("star", h.Speed > 150 ? 4 : 2); if (Asleep) Up(); else if (h.Speed > 110) Say("ouch", ""); } }
     public override void Notice(string what, Seen who)
     {
+        if (what.StartsWith("snow:")) { if (what.StartsWith("snow:hit")) Hit(new(Math.Min(140, who.V.Length() / Px * .2f), Position - who.At is var d && d.Length() > 1 ? Vector2.Normalize(d) : Vector2.UnitX)); return; }
         if (what.StartsWith("aside:")) { if (!Dragged && !Attend && !holding && !Asleep && Company.Aside(what, Position.X, wide * Px + 6 * Px, Area.L + wide * Px, Area.R - wide * Px, out _) is { } x) { act = null; Walk(x); } return; }
         if (Asleep || Attend || act is not null) return; if (what == "begin:dragged") { watch = 2.5f; cursor = who.At; if (rnd.Next(3) == 0) Sign("ask"); } else if (what is "end:Dance" or "end:Together" && rnd.Next(3) == 0) { Sign("heart", 2); if (z <= 0) vz = 120; }
     }
@@ -85,7 +87,7 @@ internal sealed class GuestBrain : Mind
         if (moved > 1 && head_ < 500 * Px) still = 0; else still += dt; bool near = head_ < 24 * Px && moved > .5f; petFor = near ? petFor + dt : Math.Max(0, petFor - dt * .5f); petCool -= dt; if (petFor > 1.1f && petCool < 0 && !Dragged) { petCool = 9; petFor = 0; Up(); Feel(Mood.Happy, 6); Sign("heart", 3); Say("pet", ""); }
         if (moment is not null && (momentAt -= dt) < 0) { var g = moment; moment = null; g(); } if (holding && holdLet > 0 && (holdLet -= dt) <= 0) Release(); if (typeLast is > 1.2f and < 2 && clip is not null && clip == m.Moves.GetValueOrDefault(Self.Clips.GetValueOrDefault("type")?.FirstOrDefault() ?? "type") && act is null) Pick("idle");
         Travel(dt); if (!Dragged && !falling) Live(dt); Turn(dt); Solve(dt); for (int i = Pose.Sprites.Count - 1; i >= 0; i--) { var s = Pose.Sprites[i]; s.Age += dt; s.P += s.V * dt; s.V *= MathF.Exp(-dt * .8f); s.Turn += s.Spin * dt; if (s.Age > s.Life) Pose.Sprites.RemoveAt(i); else Pose.Sprites[i] = s; }
-        Pose.Time = time; Pose.Text = say; Pose.TextWeight = Math.Clamp(sayLeft * 6, 0, 1); Pose.TextAt = new(topNow.X, -30, Math.Min(topNow.Z + 5, Focus + Span / 2 - 28));
+        Pose.Time = time; Pose.Text = say; Pose.TextWeight = Math.Clamp(sayLeft * 6, 0, 1); Pose.TextAt = new(topNow.X, -30, Math.Min(topNow.Z + 5, Focus + Span / 2 - 28)); if (walking && MathF.Abs(Velocity.X) > 8 * Px) F.Do("step", .16f, 1, .36f); F.Step(dt, this, null, 0, Velocity.Length() / Px, 0, "wind", false);
     }
     /// <summary>Carried, thrown, falling, walking: the place on the screen.</summary>
     private void Travel(float dt)
@@ -98,7 +100,7 @@ internal sealed class GuestBrain : Mind
         if (Position.Y < ground - 1) falling = true; if (falling)
         {
             Velocity.Y += 1250 * Px * dt; Position += Velocity * dt; float l = Area.L + wide * Px, r = Area.R - wide * Px; if (Position.X < l) { Position.X = l; Velocity.X = MathF.Abs(Velocity.X) * .45f; } if (Position.X > r) { Position.X = r; Velocity.X = -MathF.Abs(Velocity.X) * .45f; } Position.Y = Math.Max(Position.Y, Area.T + (tall - Focus) * Px);
-            if (Position.Y >= ground) { Position.Y = ground; float hit = Velocity.Y / Px; Velocity.Y = hit > 260 ? -Velocity.Y * .28f : 0; Velocity.X *= .55f; squashV += Math.Min(hit * .016f, 8); if (hit > 120) Sign("puff", 2); if (Velocity.Y == 0) { falling = false; Velocity = default; if (hit < 40) Say("drop", ""); Pick("idle", .2f); walkIn = Math.Max(walkIn, 6); } } return;
+            if (Position.Y >= ground) { Position.Y = ground; float hit = Velocity.Y / Px; F.Land(hit); Velocity.Y = hit > 260 ? -Velocity.Y * .28f : 0; Velocity.X *= .55f; squashV += Math.Min(hit * .016f, 8); if (hit > 120) Sign("puff", 2); if (Velocity.Y == 0) { falling = false; Velocity = default; if (hit < 40) Say("drop", ""); Pick("idle", .2f); walkIn = Math.Max(walkIn, 6); } } return;
         }
         Position.Y = ground; if (!walking) { Velocity = default; if (MathF.Abs(push) > 10 * Px && act is null && !Attend && !holding) { float s = MathF.Sign(push); if (Asleep) Up(); Walk(Position.X + s * (wide * 2 + 40) * Px); } push *= MathF.Exp(-dt * 1.5f); return; } push = 0;
         if (goal is not { } to || Attend) { Halt(); return; } float dir = MathF.Sign(to - Position.X), left = MathF.Abs(to - Position.X), pace = Self.Speed * Px * (Mood switch { Mood.Happy => 1.25f, Mood.Sleepy => .65f, _ => 1 }); foreach (var o in Others) { if (o.Dragged || o.Area != Area) continue; float dx = (o.Where(Crew?.Clock() ?? 0).X - Position.X) * dir, gap = wide * Px + Math.Max(o.Wide, 30) * o.Px + 5 * Px; if (dx <= 0 || dx > gap + 26 * Px) continue; float up = Company.Need(Position, Show(0).Shape, o.At, o.Shape, 6 * Px); if (up <= 0 && dx > gap) continue; if (dx < gap + 3 * Px) { pace = 0; stuck += dt; } else pace *= (dx - gap) / (26 * Px); }

@@ -64,7 +64,7 @@ internal static class Native
     /// <summary>A game or a film covers the whole screen where the pet lives.</summary>
     internal static bool FullScreen(nint pet)
     {
-        if (SHQueryUserNotificationState(out int s) == 0 && s is 3 or 4) return true; // exclusive Direct3D or presentation
+        if (SHQueryUserNotificationState(out int s) == 0 && s is 3 or 4 && !NavBrain.Parade) return true; // exclusive Direct3D or presentation
         nint f = GetForegroundWindow(); if (f == 0 || f == GetShellWindow() || f == pet) return false;
         var name = new char[64]; int n = GetClassName(f, name, 64); if (new string(name, 0, n) is "WorkerW" or "Progman") return false;
         nint m = MonitorFromWindow(f, 2); if (m != MonitorFromWindow(pet, 2)) return false;

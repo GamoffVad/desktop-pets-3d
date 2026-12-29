@@ -11,11 +11,12 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] is not ("--stats" or "--parade")) Chime.Mute = Sounds.Mute = true; // a check is never heard
         if (args.Length > 1 && args[0] == "--check") return Check(args[1]); if (args.Length > 2 && args[0] == "--navigator") return NavCheck.Run(args[1], args[2], args[3..]); if (args.Length > 2 && args[0] == "--rover") return RoverCheck.Run(args[1], args[2], args[3..]); if (args.Length > 2 && args[0] == "--duo") return DuoCheck.Run(args[1], args[2], args[3..]); if (args.Length > 1 && args[0] == "--thumbs") return Thumbs.Make(args[1], args.Length > 2 ? args[2] : null); if (args.Length > 1 && args[0] == "--menu") return MenuTest.Run(args[1]); if (args.Length > 2 && args[0] == "--chores") return ChoreCheck.Run(args[1], args[2]); if (args.Length > 2 && args[0] == "--notes") return NoteCheck.Run(args[1], args[2]);
-        if (args.Length > 1 && args[0] == "--fan") return FavCheck.Run(args[1]); if (args.Length > 1 && args[0] == "--hands") return HandCheck.Run(args[1]); if (args.Length > 2 && args[0] == "--series") return PackCheck.Run(args[1], args[2]);
-        if (args.Length > 2 && args[0] == "--toss") return Toss.Run(args[1], args[2], args.Length > 3 ? int.Parse(args[3]) : 8); if (args.Length > 0 && args[0] is not "--stats") return 2; /* an unknown word must not bring the pets onto the screen */ using var one = new Mutex(true, "Dvadtsatka.DesktopPet", out bool first); if (!first && args.Length == 0) return 0;
+        if (args.Length > 1 && args[0] == "--sounds") return SoundCheck.Run(args[1]); if (args.Length > 1 && args[0] == "--snowball") return SnowCheck.Run(args[1], args.Length > 2 ? args[2] : "all"); if (args.Length > 1 && args[0] == "--feast") return FeastCheck.Run(args[1], args[2..]); if (args.Length > 1 && args[0] == "--fan") return FavCheck.Run(args[1]); if (args.Length > 1 && args[0] == "--hands") return HandCheck.Run(args[1]); if (args.Length > 2 && args[0] == "--series") return PackCheck.Run(args[1], args[2]);
+        if (args.Length > 2 && args[0] == "--toss") return Toss.Run(args[1], args[2], args.Length > 3 ? int.Parse(args[3]) : 8); if (args.Length > 0 && args[0] is not ("--stats" or "--parade")) return 2; /* an unknown word must not bring the pets onto the screen */ using var one = new Mutex(true, "Dvadtsatka.DesktopPet", out bool first); if (!first && args.Length == 0) return 0;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; int code = 0; void Fail(Exception e) { code = 1; if (args.Length == 0) MessageBox.Show("Двадцатка не смогла работать дальше.\n" + e.Message, "Двадцатка"); else File.AppendAllText(args[1], "FAIL " + e + "\n"); }
-        try { var zoo = new Zoo(args.Length > 1 && args[0] == "--stats" ? args[1] : null); zoo.Ended += e => { if (e is not null) Fail(e); app.Shutdown(code); }; } catch (Exception e) { Fail(e); return 1; }
+        try { NavBrain.Parade = args.Length > 1 && args[0] == "--parade"; var zoo = new Zoo(args.Length > 1 ? args[1] : null); zoo.Ended += e => { if (e is not null) Fail(e); app.Shutdown(code); }; } catch (Exception e) { Fail(e); return 1; }
         app.Run(); return code;
     }
 
@@ -49,6 +50,11 @@ internal static class Program
                 if (cells.Count > 0) { Size((int)(330 * Renderer.Air)); for (int i = 0; i < Math.Min(3, cells.Count); i++) { px = cells[i]; Raw("fling_" + i); } } return bad;
             }
             if (Environment.GetEnvironmentVariable("ONLY") == "type") { var q = New(10); int n = 0; Size(900); void Go(float sec, bool keys) => Run(q, sec, _ => new(960, 300), () => { q.Typed(keys && n++ % 9 == 0 ? 1 : 0); Draw(q.Pose); }); Go(1.6f, true); for (int f = 0; f < 15; f++) { Go(.05f, true); Shot("mime_" + f, q.Pose); } return bad; }
+            if (Environment.GetEnvironmentVariable("ONLY") == "props")
+            {
+                Size(1100); Vector2 At(float t) => new(1150, 420); foreach (var (s, t) in new[] { (Scene.Read, 3.4f), (Scene.Balloon, 4), (Scene.Umbrella, 4), (Scene.Lens, 3.4f), (Scene.Butterfly, 5) }) { var q = New(40 + (int)s); q.Wander = true; q.Position = new(900, 520); Run(q, .3f, At); q.Demo(s); Run(q, t, At); Shot("prop_" + s, q.Pose); }
+                return bad;
+            }
             if (Environment.GetEnvironmentVariable("ONLY") == "colour")
             {
                 // every frame of every scene: colour where nothing should be, and how much of the picture is green

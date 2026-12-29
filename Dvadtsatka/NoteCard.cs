@@ -43,23 +43,23 @@ internal sealed class NoteCard : Pane
         if (Mode == CardMode.Pinned)
         {
             if (Note.Folded && Flap == Flap.None) { Put(text, x, 8, inner, text.LineHigh); Tools(w); return 8 + text.LineHigh + 8; }
-            double foot = 0; if (At is not null) foot += 22; foot += links.Count * 22; double need = text.Need(inner), room = Note.Tall > 0 ? Math.Max(text.LineHigh, Note.Tall - 9 - 9 - foot) : Math.Min(need, 420); double under = Flap switch { Flap.Dates => Month.Tall + 143, Flap.Menu => 230, _ => 0 }; room = Math.Min(room, Math.Max(text.LineHigh * 2, Area.Height - 8 - 18 - foot - under)); Put(text, x, 9, inner, room); y = 9 + room; foreach (var l in links) { Put(l, x, y + 3, Math.Min(inner, l.Need), 19); y += 22; } if (At is not null) { Put(when, x, y + 3, Math.Min(inner, when.Need), 19); y += 22; } y += 9; Tools(w); return y + Panel(w, y - 3);
+            double foot = 0; if (At is not null) foot += 22; foot += links.Count * 22; double need = text.Need(inner), room = Note.Tall > 0 ? Math.Max(text.LineHigh, Note.Tall - 9 - 9 - foot) : Math.Min(need, 420); double under = Flap switch { Flap.Dates => Month.Tall + 130, Flap.Menu => 230, _ => 0 }; room = Math.Min(room, Math.Max(text.LineHigh * 2, Area.Height - 8 - 18 - foot - under)); Put(text, x, 9, inner, room); y = 9 + room; foreach (var l in links) { Put(l, x, y + 3, Math.Min(inner, l.Need), 19); y += 22; } if (At is not null) { Put(when, x, y + 3, Math.Min(inner, when.Need), 19); y += 22; } y += 9; Tools(w); return y + Panel(w, y - 3);
         }
         double tall = Math.Clamp(text.Need(inner - 20), text.LineHigh, text.LineHigh * (Flap == Flap.Dates ? 5 : 9)); Put(text, x + 2, 11, inner - 22, tall); Put(close, w - 28, 8, 20, 20); y = 11 + tall + 8; foreach (var l in links) { Put(l, x, y, Math.Min(inner, l.Need), 24); y += 28; }
-        double right = w - Pad - 40; Put(save, right, y, 40, 26); double left = x; if (At is not null) { double n = Math.Min(when.Need, right - left - 3 * 27 - 6); Put(when, left, y, n, 26); left += n + 4; } else { Put(clock, left - 3, y, 26, 26); left += 24; } Put(list, left, y, 26, 26); Put(colour, left + 27, y, 26, 26); Put(pin, left + 54, y, 26, 26); y += 26 + 10; return y + Panel(w, y - 4);
+        double right = w - Pad - 36; Put(save, right, y + 1, 36, 24); double left = x; if (At is not null) { double n = Math.Min(when.Need, right - left - 3 * 27 - 6); Put(when, left, y, n, 26); left += n + 4; } else { Put(clock, left - 3, y, 26, 26); left += 24; } Put(list, left, y, 26, 26); Put(colour, left + 27, y, 26, 26); Put(pin, left + 54, y, 26, 26); y += 26 + 10; return y + Panel(w, y - 4);
     }
     private void Tools(double w) { Put(dots, w - 50, 7, 22, 22); Put(close, w - 27, 7, 22, 22); }
     private double LayDue(double w)
     {
         double inner = w - 2 * Pad, y = 32, tall = Math.Clamp(text.Need(inner), text.LineHigh, text.LineHigh * 6); Put(text, Pad, y, inner, tall); y += tall + 4; foreach (var l in links) { Put(l, Pad, y, Math.Min(inner, l.Need), 24); y += 28; } y += 5;
-        if (Flap == Flap.Later) { string[] k = ["l10", "l60", "levening", "lmorning"]; double[] part = [.23, .19, .30, .28]; double x = Pad, all = inner - 3 * 5; for (int i = 0; i < 4; i++) { double q = Math.Round(all * part[i]); Put(named[k[i]], x, y, i == 3 ? w - Pad - x : q, 28); x += q + 5; } } else { double half = (inner - 6) / 2; Put(named["done"], Pad, y, half, 28); Put(named["later"], Pad + half + 6, y, half, 28); } return y + 28 + 11;
+        if (Flap == Flap.Later) { string[] k = ["l10", "l60", "levening", "lmorning"]; double[] part = [.23, .19, .30, .28]; double x = Pad, all = inner - 3 * 5; for (int i = 0; i < 4; i++) { double q = Math.Round(all * part[i]); Put(named[k[i]], x, y, i == 3 ? w - Pad - x : q, 25); x += q + 5; } } else { double half = (inner - 6) / 2; Put(named["done"], Pad, y, half, 25); Put(named["later"], Pad + half + 6, y, half, 25); } return y + 25 + 11;
     }
     /// <summary>What comes out from under the card: the calendar or the small menu.</summary>
     private double Panel(double w, double y0)
     {
         double y = y0 + 6, inner = w - 2 * Pad; if (Flap == Flap.Dates)
         {
-            Put(month, Pad - 2, y, inner + 4, Month.Tall); y += Month.Tall + 7; double a = 74, b = (inner - a - 3 * 4) / 3; Put(hours, Pad, y, a, 28); int i = 0; foreach (var g in new[] { "t9", "t13", "t19" }) { Put(named[g], Pad + a + 4 + i * (b + 4), y, b, 28); i++; } y += 28 + 6; double c = (inner - 8) / 3; i = 0; foreach (var (t, _) in Rows) { Put(named["r" + t], Pad + i % 3 * (c + 4), y + i / 3 * 30, c, 26); i++; } y += 60; if (At is not null) { Put(named["nodate"], Pad, y, inner, 26); y += 30; } return y + 6 - y0;
+            Put(month, Pad - 2, y, inner + 4, Month.Tall); y += Month.Tall + 7; double a = 74, b = (inner - a - 3 * 4) / 3; Put(hours, Pad, y, a, 25); int i = 0; foreach (var g in new[] { "t9", "t13", "t19" }) { Put(named[g], Pad + a + 4 + i * (b + 4), y, b, 25); i++; } y += 25 + 5; double c = (inner - 8) / 3; i = 0; foreach (var (t, _) in Rows) { Put(named["r" + t], Pad + i % 3 * (c + 4), y + i / 3 * 27, c, 23); i++; } y += 54; if (At is not null) { Put(named["nodate"], Pad, y, inner, 23); y += 27; } return y + 6 - y0;
         }
         if (Flap == Flap.Menu)
         {
@@ -124,7 +124,7 @@ internal sealed class NoteCard : Pane
     private void Unpin() { if (Empty) { Bin(); return; } Commit(); Note.Pinned = false; desk.Store.Mark(Note); desk.Taken(this, Note); }
     private void Fold() { Note.Folded = !Note.Folded; Flap = Flap.None; desk.Store.Mark(Note); if (narrow > 0) Widen(narrow); Relay(); } protected override void Twice() { if (Mode == CardMode.Pinned) Fold(); }
     protected override void Sized(double w, double? h) { if (Flap != Flap.None) return; w = Math.Round(Math.Clamp(w, Least, Most)); Note.Wide = narrow = w; if (h is { } t) Note.Tall = t < 46 ? 0 : Math.Min(t, 900); if (Math.Abs(w - Place.Width) > .5) Widen(w); else Relay(); }
-    private void Done() { if (Mode is not CardMode.Due) Commit(); desk.Finish(this); } private void Bin() { if (Mode == CardMode.New) { desk.Store.Draft = ""; Note.Text = ""; text.Text = ""; Close(); return; } quiet.Stop(); if (text.Text.Trim().Length > 0) Note.Text = Note.Tidy(text.Text); desk.Bin(this); }
+    private void Done() { Sounds.Touch("star", .26f, 1.2f); if (Mode is not CardMode.Due) Commit(); desk.Finish(this); } private void Bin() { Sounds.Touch("page", .28f, .8f); if (Mode == CardMode.New) { desk.Store.Draft = ""; Note.Text = ""; text.Text = ""; Close(); return; } quiet.Stop(); if (text.Text.Trim().Length > 0) Note.Text = Note.Tidy(text.Text); desk.Bin(this); }
     private void PutOff(int how) { var n = desk.Now; desk.PutOff(this, Until(how, n)); }
     /// <summary>"Later": ten minutes, an hour, this evening, tomorrow morning.</summary>
     internal static DateTime Until(int how, DateTime n) => how switch { 0 => n.AddMinutes(10), 1 => n.AddHours(1), 2 => n.TimeOfDay < new TimeSpan(18, 30, 0) ? n.Date.AddHours(19) : n.Date.AddDays(1).AddHours(19), _ => n.Date.AddDays(1).AddHours(9) };

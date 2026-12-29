@@ -60,8 +60,12 @@ internal sealed class RobotModel
 internal struct Sprite { public const int Z = 20, Note = 21, Notes = 22, Heart = 23, Bang = 24, Ask = 25, Star = 26, Dots = 27, Puff = 28, Drop = 29, /* sheets of paper: with lines, with words */ Leaf = 30, Kick = 31; public Vector3 P, V, Colour; public float Age, Life, Size, Turn, Spin, Pull; public int Cell; }
 
 /// <summary>What the pet does right now; the numbers are already smoothed by the brain.</summary>
+/// <summary>What the New Year scene throws on a pet: how much darker the evening is, the flash in the sky and where it comes from, the lit tree and its middle in centimetres of the pet.</summary>
+internal readonly record struct SceneLight(float Dim, Vector3 Sky, Vector3 SkyFrom, Vector3 Tree, Vector3 TreeAt);
+
 internal sealed class RobotPose
 {
+    public SceneLight Light;
     public Vector2 Look, Eyes;               // degrees: X to the right of the screen, Y down
     public Vector2 Lean, Sway;               // -1..1 from the speed; antenna deflection in degrees
     public float Time, Yaw, ArmLift, ArmTrail, Turn, Bow, Lift;

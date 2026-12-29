@@ -10,7 +10,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 namespace Dvadtsatka;
 
-internal enum Option { Follow, Typing, Wander, Cap, Top, Autostart, Together, NoteSound, NoteEarly, NoteQuiet, Spheres }
+internal enum Option { Follow, Typing, Wander, Top, Autostart, Together, NoteSound, NoteEarly, NoteQuiet, Spheres, Sounds }
 
 /// <summary>What the menu needs to know about the pet it was opened for.</summary>
 internal interface IMenuHost
@@ -19,6 +19,8 @@ internal interface IMenuHost
     IReadOnlyList<(string Id, string Name)> Scenes { get; } void Play(string id); IReadOnlyList<(string Id, string Name)> Duets { get; } void PlayDuet(string id); IReadOnlyList<(string Kind, string Name)> Pets { get; } /// <summary>The pets by series. With one series its pets are shown at once.</summary>
     IReadOnlyList<Series> Families { get; } bool Here(string kind); void Call(string kind, bool here);
     bool this[Option o] { get; set; } bool Hidden { get; } void HideAll(bool hide); void Quit(); void Kept();
+    /// <summary>Loudness 0..100; snow between the scenes 0 none, 1 a little, 2 much; is it the time of the New Year now.</summary>
+    int Volume { get; set; } int Snow { get; set; } bool Festive { get; }
     void AddSeries(); int FavCount { get; } void OpenFavs(); int NoteCount { get; } NoteSettings Notes { get; } void NewNote(); void OpenNotes(); /// <summary>The shortcuts: 0 a new note, 1 from the clipboard. HoldKeys: they sleep while a new one is being chosen.</summary>
     bool Taken(int which); void SetKey(int which, int key); void HoldKeys(bool hold);
 }
@@ -41,7 +43,7 @@ internal sealed class Sheet : FrameworkElement
 /// <summary>The menu of the pets. Nothing in it is a control of Windows: the window is one transparent picture, everything on it is painted by the parts in MenuParts.cs.</summary>
 internal sealed class PetMenu : FrameworkElement, IDesk
 {
-    internal const double Wide = 344, Pad = 12, Air = 34, Inner = Wide - 2 * Pad, Gap = 8;
+    internal const double Wide = 300, Pad = 10, Air = 24, Inner = Wide - 2 * Pad, Gap = 6;
     private readonly IMenuHost host; private readonly Holder view; private readonly Sheet[] pages; private readonly double dpi; private HwndSource? source; private readonly ScaleTransform grow = new(.94, .94); private readonly TranslateTransform[] slide;
     private int page, before = -1; private double turn = 1, open, tall, top; private bool closing, ticking; private TimeSpan last; private readonly List<Part> parts = []; private readonly Dictionary<string, BitmapSource?> cache = []; private Point mouse; private readonly bool right;
     public Skin Skin { get; } public bool Keys { get; private set; } public event Action? Closed; internal int Page => page; internal IReadOnlyList<Sheet> Pages => pages; internal double WindowHeight { get; private set; } internal nint Handle => source?.Handle ?? 0;
@@ -52,7 +54,7 @@ internal sealed class PetMenu : FrameworkElement, IDesk
     internal PetMenu(IMenuHost h, Skin skin, Rect area, Rect pet, double scale)
     {
         host = h; Skin = skin; dpi = scale; Focusable = true; FocusVisualStyle = null; UseLayoutRounding = true; RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality); TextOptions.SetTextHintingMode(this, TextHintingMode.Fixed);
-        pages = [Root(), Scenes(), Settings(), Pets(), Notes(), .. host.Duets.Count > 0 ? new[] { Common() } : [], .. host.Families.Count > 1 ? host.Families.Select(f => Cards(f.Name, f.Pets, 3)) : []]; slide = [.. pages.Select(_ => new TranslateTransform())]; view = new Holder(pages) { Bow = Bow - 1 }; AddVisualChild(view); AddLogicalChild(view); for (int i = 0; i < pages.Length; i++) { pages[i].RenderTransform = slide[i]; pages[i].Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed; }
+        pages = [Root(), Scenes(), Settings(), Pets(), Notes(), .. host.Duets.Count > 0 ? new[] { Common() } : [], .. host.Families.Count > 1 ? host.Families.Select(f => Cards(f.Name, f.Pets, 3)) : [], Moods()]; slide = [.. pages.Select(_ => new TranslateTransform())]; view = new Holder(pages) { Bow = Bow - 1 }; AddVisualChild(view); AddLogicalChild(view); for (int i = 0; i < pages.Length; i++) { pages[i].RenderTransform = slide[i]; pages[i].Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed; }
         // beside the pet, on the side with more room, level with it, always whole on the screen
         right = area.Right - pet.Right >= pet.Left - area.Left; double x = right ? pet.Right + 6 : pet.Left - 6 - Wide; x = Math.Clamp(x, area.Left + 8, Math.Max(area.Left + 8, area.Right - Wide - 8)); double mid = pet.Top + pet.Height * .5, first = double.MaxValue, end = double.MinValue;
         foreach (var p in pages) { p.Top = Math.Clamp(mid - p.Tall * .5, area.Top + 8, Math.Max(area.Top + 8, area.Bottom - p.Tall - 8)); first = Math.Min(first, p.Top); end = Math.Max(end, p.Top + p.Tall); }
@@ -65,54 +67,62 @@ internal sealed class PetMenu : FrameworkElement, IDesk
     private Sheet Root()
     {
         var s = new Sheet(); double y = Pad, w = (Inner - 3 * Gap) / 4, half = (Inner - Gap) / 2; var faces = Cells($"{host.Kind}/moods", 4, 1, 4); int i = 0;
-        foreach (var (t, v) in new[] { ("Скучно", Mood.Bored), ("Спокойно", Mood.Calm), ("Радостно", Mood.Happy), ("Сонно", Mood.Sleepy) }) { s.Put(Add(new FaceTile(this, t, faces?[i], () => host.Mood == v) { Do = () => host.Mood = v }), Pad + i * (w + Gap), y, w, 92); i++; } y += 92 + Gap;
-        s.Put(Add(new ActButton(this, host.MainTitle, host.MainSign, main: true) { Do = () => { Close(); host.Main(); } }), Pad, y, half, 52); s.Put(Add(new ActButton(this, "Иди ко мне", Signs.Come) { Do = () => { Close(); host.Come(); } }), Pad + half + Gap, y, half, 52); y += 52 + Gap;
-        s.Put(Add(new ActButton(this, "Новая заметка", Signs.Note, slim: true) { Do = () => { Close(); host.NewNote(); } }), Pad, y, half, 44); s.Put(Add(new LinkRow(this, "Заметки", host.NoteCount > 0 ? host.NoteCount.ToString() : null) { Do = () => { Close(); host.OpenNotes(); } }), Pad + half + Gap, y, half, 44); y += 44 + Gap;
-        s.Put(Add(new SizeBar(this, () => host.Size, v => host.Size = v)), Pad, y, Inner, 68); y += 68 + Gap;
-        s.Put(Add(new LinkRow(this, "Питомцы", null, () => Heads(host.Pets.Where(p => host.Here(p.Kind)).Select(p => p.Kind))) { Do = () => Go(3) }, 3), Pad, y, Inner, 44); y += 44 + Gap; if (host.Duets.Count > 0) { s.Put(Add(new LinkRow(this, "Вместе", host.Duets.Count.ToString()) { Do = () => Go(5) }, 5), Pad, y, Inner, 44); y += 44 + Gap; }
-        s.Put(Add(new LinkRow(this, "Любимое", host.FavCount > 0 ? host.FavCount.ToString() : null) { Do = () => { Close(); host.OpenFavs(); } }), Pad, y, half, 44); s.Put(Add(new LinkRow(this, "Сценки", host.Scenes.Count.ToString()) { Do = () => Go(1) }, 1), Pad + half + Gap, y, half, 44); y += 44 + Gap; s.Put(Add(new LinkRow(this, "Настройки", null) { Do = () => Go(2) }, 2), Pad, y, Inner, 44); y += 44 + Gap;
-        s.Put(Add(new ActButton(this, host.Hidden ? "Показать" : "Скрыть в трей", host.Hidden ? Signs.Show : Signs.Hide, quiet: true) { Do = () => { Close(); host.HideAll(!host.Hidden); } }), Pad, y, half, 40); s.Put(Add(new ActButton(this, "Выйти", Signs.Exit, quiet: true, danger: true) { Do = () => { Close(); host.Quit(); } }), Pad + half + Gap, y, half, 40); s.Tall = y + 40 + Pad - 2; return s;
+        foreach (var (t, v) in new[] { ("Скучно", Mood.Bored), ("Спокойно", Mood.Calm), ("Радостно", Mood.Happy), ("Сонно", Mood.Sleepy) }) { s.Put(Add(new FaceTile(this, t, faces?[i], () => host.Mood == v) { Do = () => host.Mood = v }), Pad + i * (w + Gap), y, w, 74); i++; } y += 74 + Gap;
+        s.Put(Add(new ActButton(this, host.MainTitle, host.MainSign, main: true) { Do = () => { Close(); host.Main(); } }), Pad, y, half, 34); s.Put(Add(new ActButton(this, "Иди ко мне", Signs.Come) { Do = () => { Close(); host.Come(); } }), Pad + half + Gap, y, half, 34); y += 34 + Gap;
+        s.Put(Add(new ActButton(this, "Новая заметка", Signs.Note, slim: true) { Do = () => { Close(); host.NewNote(); } }), Pad, y, half, 32); s.Put(Add(new LinkRow(this, "Заметки", host.NoteCount > 0 ? host.NoteCount.ToString() : null) { Do = () => { Close(); host.OpenNotes(); } }), Pad + half + Gap, y, half, 32); y += 32 + Gap;
+        s.Put(Add(new SizeBar(this, () => host.Size, v => host.Size = v)), Pad, y, Inner, 46); y += 46 + Gap; if (host.Festive) { s.Put(Add(new ActButton(this, "Встретить Новый год", Signs.Star) { Do = () => { Close(); host.PlayDuet(nameof(Duo.Feast)); } }), Pad, y, Inner, 34); y += 34 + Gap; }
+        s.Put(Add(new LinkRow(this, "Питомцы", null, () => Heads(host.Pets.Where(p => host.Here(p.Kind)).Select(p => p.Kind))) { Do = () => Go(3) }, 3), Pad, y, Inner, 34); y += 34 + Gap; if (host.Duets.Count > 0) { s.Put(Add(new LinkRow(this, "Вместе", host.Duets.Count.ToString()) { Do = () => Go(5) }, 5), Pad, y, Inner, 32); y += 32 + Gap; }
+        s.Put(Add(new LinkRow(this, "Любимое", host.FavCount > 0 ? host.FavCount.ToString() : null) { Do = () => { Close(); host.OpenFavs(); } }), Pad, y, half, 32); s.Put(Add(new LinkRow(this, "Сценки", host.Scenes.Count.ToString()) { Do = () => Go(1) }, 1), Pad + half + Gap, y, half, 32); y += 32 + Gap; s.Put(Add(new LinkRow(this, "Настройки", null) { Do = () => Go(2) }, 2), Pad, y, Inner, 32); y += 32 + Gap;
+        s.Put(Add(new ActButton(this, host.Hidden ? "Показать" : "Скрыть в трей", host.Hidden ? Signs.Show : Signs.Hide, quiet: true) { Do = () => { Close(); host.HideAll(!host.Hidden); } }), Pad, y, half, 30); s.Put(Add(new ActButton(this, "Выйти", Signs.Exit, quiet: true, danger: true) { Do = () => { Close(); host.Quit(); } }), Pad + half + Gap, y, half, 30); s.Tall = y + 30 + Pad - 2; return s;
     }
-    private int First => host.Duets.Count > 0 ? 6 : 5; /* the page of the first series */ private int Up(int p) => p == 4 ? 2 : p >= First ? 3 : 0; /* the page one comes back to */ private double Head(Sheet s, string title, int back = 0) { s.Put(Add(new BackRow(this, title) { Do = () => Go(back) }), Pad, Pad - 2, Inner, 38); return Pad + 38 + 4; }
+    private int First => host.Duets.Count > 0 ? 6 : 5; /* the page of the first series */ private int Extra => First + (host.Families.Count > 1 ? host.Families.Count : 0); /* sounds and snow */ private int Up(int p) => p == 4 || p == Extra ? 2 : p >= First ? 3 : 0; /* the page one comes back to */ private double Head(Sheet s, string title, int back = 0) { s.Put(Add(new BackRow(this, title) { Do = () => Go(back) }), Pad, Pad - 3, Inner, 30); return Pad + 30 + 3; }
     private Sheet Scenes()
     {
-        var s = new Sheet(); double y = Head(s, "Сценки"), g = 6, w = (Inner - 3 * g) / 4, h = 90; const int row = 4; var all = host.Scenes; var still = Cells($"{host.Kind}/scenes", 6, (all.Count + 5) / 6, all.Count); int i = 0;
-        foreach (var (id, name) in all) { s.Put(Add(new SceneTile(this, name, still is not null && i < still.Length ? still[i] : null, $"{host.Kind}/film_{id}") { Do = () => { Close(); host.Play(id); } }), Pad + i % row * (w + g), y + i / row * (h + g), w, h); i++; }
+        var s = new Sheet(); double y = Head(s, "Сценки"), g = 5, w = (Inner - 3 * g) / 4, h = 74; const int row = 4; var all = host.Scenes; var still = Cells($"{host.Kind}/scenes", 6, (all.Count + 5) / 6, all.Count); int i = 0;
+        foreach (var (id, name) in all) { s.Put(Add(new SceneTile(this, name, still is not null && i < still.Length ? still[i] : null, $"{host.Kind}/film_{id}", 52, 52) { Do = () => { Close(); host.Play(id); } }), Pad + i % row * (w + g), y + i / row * (h + g), w, h); i++; }
         s.Tall = y + (all.Count + row - 1) / row * (h + g) - g + Pad; return s;
     }
     /// <summary>What the pets play with each other.</summary>
     private Sheet Common()
     {
-        var s = new Sheet(); const int row = 3; double y = Head(s, "Вместе"), g = 6, w = (Inner - (row - 1) * g) / row, h = 85; var all = host.Duets; int n = Company.Book.Length, i = 0; var still = Cells("duo/scenes", 4, (n + 3) / 4, n); int At(string id) => Array.FindIndex(Company.Book, b => b.Kind.ToString() == id);
-        foreach (var (id, name) in all) { s.Put(Add(new SceneTile(this, name, still?[At(id)], $"duo/film_{id}", 96, 58.5) { Do = () => { Close(); host.PlayDuet(id); } }), Pad + i % row * (w + g), y + i / row * (h + g), w, h); i++; }
+        var s = new Sheet(); const int row = 3; double y = Head(s, "Вместе"), g = 5, w = (Inner - (row - 1) * g) / row, h = 72; var all = host.Duets; int n = Company.Book.Length, i = 0; var still = Cells("duo/scenes", 4, (n + 3) / 4, n); int At(string id) => Array.FindIndex(Company.Book, b => b.Kind.ToString() == id);
+        foreach (var (id, name) in all) { s.Put(Add(new SceneTile(this, name, still?[At(id)], $"duo/film_{id}", 82, 50) { Do = () => { Close(); host.PlayDuet(id); } }), Pad + i % row * (w + g), y + i / row * (h + g), w, h); i++; }
         s.Tall = y + (all.Count + row - 1) / row * (h + g) - g + Pad; return s;
     }
     private Sheet Settings()
     {
-        var s = new Sheet(); double y = Head(s, "Настройки"); void Row(string t, string help, Option o) { s.Put(Add(new EyeSwitch(this, t, help, () => host[o], v => host[o] = v)), Pad, y, Inner, 56); y += 56 + 6; }
+        var s = new Sheet(); double y = Head(s, "Настройки"); void Row(string t, string help, Option o) { s.Put(Add(new EyeSwitch(this, t, help, () => host[o], v => host[o] = v)), Pad, y, Inner, 40); y += 40 + 5; }
         Row("Следить за мышкой", "Поворачивает голову за курсором", Option.Follow); Row("Печатать вместе со мной", "Слышит ритм, но не сами клавиши", Option.Typing); Row("Играть друг с другом", "Сами затевают общие сценки", Option.Together); Row("Гулять по экрану", "Время от времени меняет место", Option.Wander);
-        if (host.Kind == "robot") Row("Праздничный колпак", "Носит его и днём, а не только во сне", Option.Cap); Row("Поверх всех окон", "Не прячется за программами", Option.Top); Row("Запускать вместе с Windows", "Появляется сразу после входа", Option.Autostart); double half = (Inner - Gap) / 2; foreach (var (t, v) in new[] { ("Карточки", false), ("Сферы", true) }) s.Put(Add(new ViewTile(this, t, v, () => host[Option.Spheres] == v, () => host[Option.Spheres] = v, "Вид любимого")), v ? Pad + half + Gap : Pad, y, half, 50); y += 50 + 6; // how the favourites look
-        s.Put(Add(new LinkRow(this, "Заметки и напоминания", null) { Do = () => Go(4) }, 4), Pad, y, Inner, 44); s.Tall = y + 44 + Pad; return s;
+        Row("Поверх всех окон", "Не прячется за программами", Option.Top); Row("Запускать вместе с Windows", "Появляется сразу после входа", Option.Autostart); double half = (Inner - Gap) / 2; foreach (var (t, v) in new[] { ("Карточки", false), ("Сферы", true) }) s.Put(Add(new ViewTile(this, t, v, () => host[Option.Spheres] == v, () => host[Option.Spheres] = v, "Вид любимого")), v ? Pad + half + Gap : Pad, y, half, 38); y += 38 + 5; // how the favourites look
+        s.Put(Add(new LinkRow(this, "Звуки и снег", null) { Do = () => Go(Extra) }, Extra), Pad, y, Inner, 32); y += 32 + 5; s.Put(Add(new LinkRow(this, "Заметки и напоминания", null) { Do = () => Go(4) }, 4), Pad, y, Inner, 32); s.Tall = y + 32 + Pad; return s;
+    }
+    /// <summary>What is heard, and whether it snows round the pets.</summary>
+    private Sheet Moods()
+    {
+        var s = new Sheet(); double y = Head(s, "Звуки и снег", 2), w = (Inner - 2 * Gap) / 3; s.Put(Add(new EyeSwitch(this, "Звуки питомцев", "Шаги, хлопки, снег и салют", () => host[Option.Sounds], v => { host[Option.Sounds] = v; Stir(true); })), Pad, y, Inner, 40); y += 45;
+        s.Put(Add(new SizeBar(this, () => host.Volume, v => host.Volume = (int)v, "Громкость", 0, 100, [25, 50, 75], 5, v => $"{v:0} %") { Alive = () => host[Option.Sounds] }), Pad, y, Inner, 46); y += 46 + 5;
+        foreach (var (i, t) in new[] { (0, "Без снега"), (1, "Снежок"), (2, "Снегопад") }) s.Put(Add(new SnowTile(this, t, i, () => host.Snow == i, () => host.Snow = i)), Pad + i * (w + Gap), y, w, 58); y += 58 + 5;
+        if (host.Duets.Any(d => d.Id == nameof(Duo.Feast))) { s.Put(Add(new ActButton(this, "Встретить Новый год", Signs.Star) { Do = () => { Close(); host.PlayDuet(nameof(Duo.Feast)); } }), Pad, y, Inner, 34); y += 39; } s.Tall = y - 5 + Pad; return s;
     }
     /// <summary>How the notes remind, when they are silent, and which keys call them.</summary>
     private Sheet Notes()
     {
-        var s = new Sheet(); double y = Head(s, "Заметки", 2), half = (Inner - Gap) / 2; void Row(string t, string help, Option o) { s.Put(Add(new EyeSwitch(this, t, help, () => host[o], v => host[o] = v)), Pad, y, Inner, 56); y += 56 + 6; } var n = host.Notes;
+        var s = new Sheet(); double y = Head(s, "Заметки", 2), half = (Inner - Gap) / 2; void Row(string t, string help, Option o) { s.Put(Add(new EyeSwitch(this, t, help, () => host[o], v => host[o] = v)), Pad, y, Inner, 40); y += 40 + 5; } var n = host.Notes;
         Row("Звук напоминания", "Короткий и тихий", Option.NoteSound); Row("Предупреждать заранее", Skin.Look is null ? "За 10 минут Ровер помашет флажком" : "За 10 минут питомец подаст знак", Option.NoteEarly); Row("Тихие часы", "Без звука, питомцы не отвлекают", Option.NoteQuiet);
-        s.Put(Add(new Hours(this, "Тихие часы с", () => TimeSpan.FromMinutes(n.QuietFrom), v => n.QuietFrom = (int)v.TotalMinutes) { Lead = "с" }), Pad, y, half, 40); s.Put(Add(new Hours(this, "Тихие часы до", () => TimeSpan.FromMinutes(n.QuietTo), v => n.QuietTo = (int)v.TotalMinutes) { Lead = "до" }), Pad + half + Gap, y, half, 40); y += 40 + 6;
-        foreach (var (i, t) in new[] { (0, "Новая заметка"), (1, "Из буфера обмена") }) { s.Put(Add(new KeyRow(this, t, () => i == 0 ? n.KeyNew : n.KeyClip, k => host.SetKey(i, k), () => host.Taken(i), host.HoldKeys)), Pad, y, Inner, 48); y += 48 + 6; } s.Tall = y - 6 + Pad; return s;
+        s.Put(Add(new Hours(this, "Тихие часы с", () => TimeSpan.FromMinutes(n.QuietFrom), v => n.QuietFrom = (int)v.TotalMinutes) { Lead = "с" }), Pad, y, half, 30); s.Put(Add(new Hours(this, "Тихие часы до", () => TimeSpan.FromMinutes(n.QuietTo), v => n.QuietTo = (int)v.TotalMinutes) { Lead = "до" }), Pad + half + Gap, y, half, 30); y += 30 + 5;
+        foreach (var (i, t) in new[] { (0, "Новая заметка"), (1, "Из буфера обмена") }) { s.Put(Add(new KeyRow(this, t, () => i == 0 ? n.KeyNew : n.KeyClip, k => host.SetKey(i, k), () => host.Taken(i), host.HoldKeys)), Pad, y, Inner, 36); y += 36 + 5; } s.Tall = y - 5 + Pad; return s;
     }
     private Sheet Pets()
     {
         if (host.Families.Count < 2) { var one = Cards("Питомцы", [.. host.Pets.Select(p => p.Kind)], 0); Bring(one, one.Tall - Pad + Gap); return one; }
-        var a = new Sheet(); double t = Head(a, "Серии питомцев"); int n = 0; foreach (var f in host.Families) { int to = First + n++; a.Put(Add(new LinkRow(this, f.Name, null, () => Heads(f.Pets)) { Do = () => Go(to) }, to), Pad, t, Inner, 56); t += 56 + Gap; } Bring(a, t); return a;
+        var a = new Sheet(); double t = Head(a, "Серии питомцев"); int n = 0; foreach (var f in host.Families) { int to = First + n++; a.Put(Add(new LinkRow(this, f.Name, null, () => Heads(f.Pets)) { Do = () => Go(to) }, to), Pad, t, Inner, 38); t += 38 + Gap; } Bring(a, t); return a;
     }
-    private void Bring(Sheet s, double y) { s.Put(Add(new ActButton(this, "Серии из файла", Signs.Layers, slim: true) { Do = () => { Close(); host.AddSeries(); } }), Pad, y, Inner, 44); s.Tall = y + 44 + Pad; }
+    private void Bring(Sheet s, double y) { s.Put(Add(new ActButton(this, "Серии из файла", Signs.Layers, slim: true) { Do = () => { Close(); host.AddSeries(); } }), Pad, y, Inner, 32); s.Tall = y + 32 + Pad; }
     /// <summary>The pets of one series, each can be called or sent away.</summary>
     private Sheet Cards(string title, IReadOnlyList<string> kinds, int back)
     {
-        var s = new Sheet(); int row = kinds.Count > 2 ? 3 : 2, i = 0; double y = Head(s, title, back), w = (Inner - (row - 1) * Gap) / row; foreach (var (kind, name) in host.Pets.Where(p => kinds.Contains(p.Kind))) { s.Put(Add(new PetCard(this, name, Portrait(kind), () => host.Here(kind), v => host.Call(kind, v))), Pad + i % row * (w + Gap), y + i / row * (156 + Gap), w, 156); i++; }
-        s.Tall = y + (i + row - 1) / row * (156 + Gap) - Gap + Pad; return s;
+        var s = new Sheet(); int row = kinds.Count > 2 ? 3 : 2, i = 0; double y = Head(s, title, back), w = (Inner - (row - 1) * Gap) / row; foreach (var (kind, name) in host.Pets.Where(p => kinds.Contains(p.Kind))) { s.Put(Add(new PetCard(this, name, Portrait(kind), () => host.Here(kind), v => host.Call(kind, v))), Pad + i % row * (w + Gap), y + i / row * (124 + Gap), w, 124); i++; }
+        s.Tall = y + (i + row - 1) / row * (124 + Gap) - Gap + Pad; return s;
     }
     private readonly Dictionary<int, Part> doors = []; private T Add<T>(T p, int door = 0) where T : Part { parts.Add(p); if (door > 0) doors[door] = p; return p; }
 
@@ -134,7 +144,7 @@ internal sealed class PetMenu : FrameworkElement, IDesk
     /// <summary>One frame of the whole menu. True while something moves. The self-test calls it too.</summary>
     internal bool Step(double dt)
     {
-        bool m = false; foreach (var (p, _) in pages[page].Items) m |= p.Tick(dt);
+        bool m = false; foreach (var (p, _) in pages[page].Items) m |= p.Tick(dt); if (sweep < 1) { sweep = Skin.Motion ? Math.Min(1, sweep + dt / .55) : 1; InvalidateVisual(); m = true; }
         if (closing || open < 1) { open = Skin.Motion ? Math.Clamp(open + (closing ? -dt / .10 : dt / .17), 0, 1) : closing ? 0 : 1; double k = 1 - Math.Pow(1 - open, 3); Opacity = Math.Min(1, open * 1.6); grow.ScaleX = grow.ScaleY = .94 + .06 * k; m = true; if (closing && open <= 0) { End(); return false; } }
         if (turn < 1)
         {
@@ -145,7 +155,7 @@ internal sealed class PetMenu : FrameworkElement, IDesk
     }
     internal void Go(int to)
     {
-        if (to == page || closing) return; if (turn < 1) { pages[before].Visibility = Visibility.Collapsed; pages[before].Opacity = 1; } int old = page; before = page; page = to; turn = 0; pages[to].Visibility = Visibility.Visible; pages[to].Opacity = 0;
+        if (to == page || closing) return; if (turn < 1) { pages[before].Visibility = Visibility.Collapsed; pages[before].Opacity = 1; } int old = page; before = page; page = to; turn = 0; sweep = 0; pages[to].Visibility = Visibility.Visible; pages[to].Opacity = 0;
         foreach (var (p, _) in pages[to].Items) p.InvalidateVisual(); bool keys = Keys; Dispatcher.BeginInvoke(DispatcherPriority.Input, () => { if (closing || page != to) return; var first = old != 0 && Up(old) == to ? doors.GetValueOrDefault(old) : pages[to].Items.Select(i => i.P).Skip(1).FirstOrDefault(); Keyboard.Focus(first ?? (IInputElement)this); }); Stir();
     }
 
@@ -153,11 +163,11 @@ internal sealed class PetMenu : FrameworkElement, IDesk
     protected override int VisualChildrenCount => 1; protected override Visual GetVisualChild(int i) => view; protected override Size MeasureOverride(Size s) { var z = new Size(Width, Height); view.Measure(z); return z; } protected override Size ArrangeOverride(Size s) { view.Arrange(new(0, 0, Width, Height)); view.Window(top, tall); return new(Width, Height); }
     protected override void OnRender(DrawingContext d)
     {
-        var r = new Rect(Air, top, Wide, tall); if (!Skin.Contrast) for (int i = 14; i >= 1; i--) { var q = r; q.Offset(0, 5); q.Inflate(i * 1.9, i * 1.9); d.DrawRoundedRectangle(Skin.Fill(Colors.Black, .016 + .010 * (14 - i) / 14), null, q, Bow + i * 1.7, Bow + i * 1.7); }
-        var o = new Rect(r.X + .5, r.Y + .5, r.Width - 1, r.Height - 1); d.DrawRoundedRectangle(Skin.Fill(Skin.Panel), Skin.Line(Skin.Edge, Skin.Contrast ? 2 : 1), o, Bow, Bow); Skin.Cloth(d, o, Bow);
+        coat ??= new(Skin, dpi); var r = new Rect(Air, top, Wide, tall); if (!Skin.Contrast) for (int i = 9; i >= 1; i--) { var q = r; q.Offset(0, 3); q.Inflate(i * 1.8 - 1, i * 1.8 - 1); d.DrawRoundedRectangle(Skin.Fill(Colors.Black, .012 + .026 * (9 - i) / 9), null, q, Bow + i * 1.6, Bow + i * 1.6); }
+        var o = new Rect(r.X + .5, r.Y + .5, r.Width - 1, r.Height - 1); d.DrawRoundedRectangle(coat.Fill, null, o, Bow, Bow); if (coat.Bottom is not null) { d.DrawRoundedRectangle(coat.Bottom, null, o, Bow, Bow); d.DrawRoundedRectangle(coat.Lines, null, o, Bow, Bow); d.DrawLine(Skin.Line(Colors.White, 1, .20), new(r.X + Bow, r.Y + 1.5), new(r.Right - Bow, r.Y + 1.5)); } else Skin.Cloth(d, o, Bow); Coat.Sweep(d, Skin, o, Bow, sweep); d.DrawRoundedRectangle(null, coat.Edge, o, Bow, Bow);
     }
 
-    private double Bow => 22 * Skin.Bend;
+    private double Bow => (Skin.Holo ? 14 : 18) * Skin.Bend; private Coat? coat; private double sweep; /* the light that runs over the glass when it comes */
     // ---- keyboard: arrows go to the nearest thing, Esc steps back
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
@@ -180,6 +190,7 @@ internal sealed class PetMenu : FrameworkElement, IDesk
     // ---- window
     internal void Show()
     {
+        Sounds.Touch("holo", .24f, 1.1f);
         var p = new HwndSourceParameters("Меню питомца") { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 | 8, PositionX = (int)Math.Round(Origin.X * dpi), PositionY = (int)Math.Round(Origin.Y * dpi), Width = (int)Math.Ceiling(Width * dpi), Height = (int)Math.Ceiling(Height * dpi), UsesPerPixelOpacity = true, TreatAncestorsAsNonClientArea = false };
         source = new HwndSource(p) { SizeToContent = SizeToContent.Manual }; source.CompositionTarget!.BackgroundColor = Colors.Transparent; double at = source.CompositionTarget.TransformToDevice.M11; if (Math.Abs(at - dpi) > .001) view.LayoutTransform = Transform.Identity; source.RootVisual = this; source.AddHook(Hook);
         Native.SetWindowPos(source.Handle, -1, p.PositionX, p.PositionY, p.Width, p.Height, 0x0040); LayeredWindow.SetForegroundWindow(source.Handle); Keyboard.Focus(this); Stir();

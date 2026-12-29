@@ -1,0 +1,140 @@
+using System.IO;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Vortice.D3DCompiler;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+using Vortice.Mathematics;
+namespace Dvadtsatka;
+
+/// <summary>One thing of the story: which one, where (centimetres of the rover), its own light, how solid; In: it is still in the box, the front wall hides its lower part.</summary>
+internal record struct Thing(string Mesh, Matrix4x4 M, bool Front, float Glow = 0, float Alpha = 1, bool In = false);
+/// <summary>Sparks, powder or paper counted in Houdini. At and Scale (pixels in a metre) are on the screen.</summary>
+internal record struct Shot(string Track, char Look, Vector2 At, float Scale, float T, bool Front, Vector3 A, Vector3 B, float End = 1, float Tail = .1f, float Size = 1, float Bright = 1, float Shutter = .03f, float Mirror = 1, float Slant = 0, int Embers = 0, float Gold = .55f);
+/// <summary>Paper ribbons that uncurl in the air; Shift: centimetres from the place where they were counted; Split: the ones that come down behind the pets are painted behind them.</summary>
+internal record struct Ribbon(string Track, bool Front, float T, Vector3 Shift, float Seed, bool Split);
+internal record struct Puff(Vector2 At, float R, float Frame, float Turn, float Alpha, Vector3 Light, bool Front);
+internal record struct Spot(Vector2 At, float R, Vector3 C, float Star, bool Front);
+internal record struct Arc(Vector2 A, Vector2 B, float Seed, float Power, float Thick, float Bend, Vector3 C);
+/// <summary>Who stands in the snow: place in centimetres, half width, how deep (0..1); its shadow is thrown by what is between Low and High.</summary>
+internal record struct Foot(float X, float Y, float Half, float Deep, float High = 0, float Low = 0, float Dark = .7f);
+
+/// <summary>Everything that is in the air and on the ground at one moment. The story fills it, the renderer paints it.</summary>
+internal sealed class Air
+{
+    public float Time, X, Y, Q = 2, Scale = 1, Half = 170, Middle, Fade = 1; /* X: the middle of the scene, Y: the ground, pixels of the window; Q: pixels in a centimetre */ public float Fall, FallFrom = -99, FallTo = 1e6f, Drift, Veil; public Vector3 Sky; public Vector3 SkyAt = new(0, 60, 300);
+    public bool Round; /* only near the places in Feet, which are pixels then */ public bool Tree, TreeFront, TreeIn; public Vector3 TreeAt; public float Folded, TreeSize = 1, TreeLean, TreeSnow, Lit, Star, Hung, Burn, StarGlow, Litter; /* paper on the snow */ public readonly float[] Lamps = [1, 1, 1, 1, 1]; public (Vector2 A, Vector2 B) Rim; /* the near edge of the box, pixels */
+    public readonly List<Thing> Things = []; public readonly List<Shot> Shots = []; public readonly List<Puff> Puffs = []; public readonly List<Spot> Spots = []; public readonly List<Arc> Arcs = []; public readonly List<Foot> Feet = []; public readonly List<Ribbon> Ribbons = [];
+    public const float Sin = .156434f, Cos = .987688f, Edge = 30; /* the view: 9 degrees from above; the front edge of the snow is 30 cm before the pets */
+    public Vector2 Px(Vector3 p) => new(X + p.X * Q, Y - (p.Z * Cos + (p.Y + Edge) * Sin) * Q);
+    /// <summary>The place in the scene that lies at this point of the window, y centimetres deep.</summary>
+    public Vector3 From(Vector2 p, float y) => new((p.X - X) / Q, y, ((Y - p.Y) / Q - (y + Edge) * Sin) / Cos);
+    public void Clear() { Things.Clear(); Shots.Clear(); Puffs.Clear(); Spots.Clear(); Arcs.Clear(); Feet.Clear(); Ribbons.Clear(); StarGlow = Litter = 0; Tree = TreeFront = TreeIn = false; Sky = default; Veil = 0; }
+}
+
+/// <summary>Paints the two layers of the story: what is behind the pets and what is before them.</summary>
+internal sealed unsafe class FeastRenderer : IDisposable
+{
+    [StructLayout(LayoutKind.Sequential)] private struct Frame { public Vector4 Size, Cam, Look, Snow, Tree, Tree2, Tree3, Sky, SkyAt, Wide; public fixed float Blob[32]; public fixed float Bulb[20]; public Vector4 Cut; public fixed float Cast[32]; public Vector4 Night; }
+    [StructLayout(LayoutKind.Sequential)] private struct Own { public Vector4 A, B, C, D, E, F; } [StructLayout(LayoutKind.Sequential)] private struct Inst { public Vector4 A, B, C, E; }
+    private int Samples = 8; /* a whole wide screen is smoothed a little less */ private const int MaxThings = 160; public const float Most = 116; /* height of the tree */
+    private readonly List<IDisposable> own = [], sized = []; private readonly ID3D11DeviceContext ctx; private readonly string code; public ID3D11Device Device { get; } public string Adapter { get; }
+    private readonly ID3D11Buffer cbFrame, cbOwn, cbMany, index, insts; private readonly ID3D11ShaderResourceView verts, instsV, branches, cards, lumps, lamps, sparks, keys, carpet, smoke, twig, twigN, flakes, snow, snowN, bark, barkN; private readonly Dictionary<string, (int Sheet, uint Start, uint Count)> parts = []; private readonly ID3D11ShaderResourceView[][] sheets;
+    internal sealed record Track(int Start, int Count, int Keys, int First, float Fps, float Long, float High, float Wide); internal readonly Dictionary<string, Track> Tracks = []; private readonly uint nCards, nLumps, nLamps; /// <summary>The places of the balls: x, y, z, branch.</summary>
+    public readonly Vector4[] Balls; public readonly Vector4[] LampsAt; public readonly float[] Climb; /* how high the head of a rocket is, metres, 20 a second */
+    private readonly ID3D11VertexShader vsItem, vsTwig, vsLump, vsWire, vsBulb, vsDrift, vsFlake, vsFire, vsEmber, vsPowder, vsPaper, vsLitter, vsRibbon, vsPuff, vsArc, vsFull; private readonly ID3D11PixelShader psItem, psTwig, psLump, psWire, psBulb, psDrift, psFlake, psFire, psEmber, psPowder, psPaper, psLitter, psRibbon, psPuff, psSpot, psArc, psVeil, psResolve, psBright, psDown, psBlur, psFinal;
+    private readonly ID3D11SamplerState wrap, clamp; private readonly ID3D11BlendState solid, over; private readonly ID3D11DepthStencilState on, look, off; private readonly ID3D11RasterizerState two; private int w, h; private ID3D11Texture2D? ms, flat, shot, staging; private ID3D11ShaderResourceView? msS; private ID3D11RenderTargetView? msV, flatV, shotV; private ID3D11DepthStencilView? depth; private ID3D11ShaderResourceView? flatS; private readonly (ID3D11RenderTargetView T, ID3D11ShaderResourceView S)[] glow = new (ID3D11RenderTargetView, ID3D11ShaderResourceView)[4];
+
+    public static string Folder => Path.Combine(AppContext.BaseDirectory, "Assets", "feast");
+    public FeastRenderer()
+    {
+        IDXGIAdapter1? pick = null; try { using var f = DXGI.CreateDXGIFactory1<IDXGIFactory6>(); f.EnumAdapterByGpuPreference(0, Environment.GetEnvironmentVariable("PET_GPU") == "saving" ? GpuPreference.MinimumPower : GpuPreference.HighPerformance, out pick); } catch (Exception) { }
+        FeatureLevel[] levels = [FeatureLevel.Level_11_0]; D3D11.D3D11CreateDevice(pick, pick is null ? DriverType.Hardware : DriverType.Unknown, DeviceCreationFlags.BgraSupport, levels, out ID3D11Device? d, out ID3D11DeviceContext? c).CheckError(); Adapter = pick?.Description1.Description ?? ""; pick?.Dispose(); Device = d!; ctx = c!;
+        using (var s = typeof(Stage).Assembly.GetManifestResourceStream("Feast.hlsl")!) code = new StreamReader(s).ReadToEnd();
+        var raw = File.ReadAllBytes(Path.Combine(Folder, "feast.bin")); int head = BitConverter.ToInt32(raw, 4), at = 8 + head; using var j = JsonDocument.Parse(Encoding(raw, 8, head)); var root = j.RootElement; var sec = root.GetProperty("sections"); (byte[] B, int N, int Stride) Sec(string n) { var q = sec.GetProperty(n); int o = q[0].GetInt32(), k = q[1].GetInt32(), st = q[2].GetInt32(); return (raw[(at + o)..(at + o + k * st)], k, st); }
+        ID3D11ShaderResourceView List(string n, out uint count) { var (b, k, st) = Sec(n); count = (uint)k; return Structured(b, k, st); }
+        verts = List("V", out _); branches = List("B", out _); cards = List("T", out nCards); lumps = List("S", out nLumps); lamps = List("L", out nLamps); carpet = List("C", out _); sparks = List("P", out _); { var (b, k, st) = Sec("K"); ID3D11Buffer kb; fixed (byte* p = b) kb = Keep(Device.CreateBuffer(new BufferDescription((uint)b.Length, BindFlags.ShaderResource, ResourceUsage.Immutable), new SubresourceData((nint)p))); keys = Keep(Device.CreateShaderResourceView(kb, new ShaderResourceViewDescription(kb, Format.R16G16B16A16_Float, 0, (uint)k))); }
+        { var (b, _, _) = Sec("I"); fixed (byte* p = b) index = Keep(Device.CreateBuffer(new BufferDescription((uint)b.Length, BindFlags.IndexBuffer, ResourceUsage.Immutable), new SubresourceData((nint)p))); } Balls = MemoryMarshal.Cast<byte, Vector4>(Sec("A").B).ToArray(); LampsAt = MemoryMarshal.Cast<byte, Vector4>(Sec("L").B).ToArray();
+        foreach (var p in root.GetProperty("parts").EnumerateArray()) parts[p.GetProperty("name").GetString()!] = (p.GetProperty("sheet").GetInt32(), p.GetProperty("start").GetUInt32(), p.GetProperty("count").GetUInt32()); foreach (var p in root.GetProperty("tracks").EnumerateArray()) { int I(string n) => p.GetProperty(n).GetInt32(); float R(string n) => p.GetProperty(n).GetSingle(); Tracks[p.GetProperty("name").GetString()!] = new(I("start"), I("count"), I("keys"), I("first"), R("fps"), R("long"), R("high"), R("wide")); }
+        { var a = Tracks["ascent"]; var kk = MemoryMarshal.Cast<byte, Half>(Sec("K").B); Climb = new float[a.Keys]; var pp = MemoryMarshal.Cast<byte, Vector4>(Sec("P").B); for (int k = 0; k < a.Keys; k++) for (int i = 0; i < a.Count; i++) if (pp[a.Start + i].X * a.Fps <= k) Climb[k] = Math.Max(Climb[k], (float)kk[(a.First + i * a.Keys + k) * 4 + 2]); }
+        insts = Keep(Device.CreateBuffer(new BufferDescription(MaxThings * 64, BindFlags.ShaderResource, ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 64))); instsV = Keep(Device.CreateShaderResourceView(insts)); cbFrame = Const(sizeof(Frame)); cbOwn = Const(96); cbMany = Const(192 * 16);
+        sheets = [.. new[] { "Toys", "Party", "Nature" }.Select(n => new[] { Picture(n + "_BC", true), Picture(n + "_N", false), Picture(n + "_ORM", false) })]; smoke = Picture("Smoke", false, true); twig = Picture("Twig", true); twigN = Picture("Twig_N", false); snowN = Picture("Snow_N", false); barkN = Picture("Bark_N", false); flakes = Picture("Flakes", false); snow = Picture("Snow", true); bark = Picture("Bark", true);
+        vsItem = V("VSItem"); vsTwig = V("VSTwig"); vsLump = V("VSLump"); vsWire = V("VSWire"); vsBulb = V("VSBulb"); vsDrift = V("VSDrift"); vsFlake = V("VSFlake"); vsFire = V("VSFire"); vsEmber = V("VSEmber"); vsLitter = V("VSLitter"); vsRibbon = V("VSRibbon"); vsPowder = V("VSPowder"); vsPaper = V("VSPaper"); vsPuff = V("VSPuff"); vsArc = V("VSArc"); vsFull = V("VSFull");
+        psItem = P("PSItem"); psTwig = P("PSTwig"); psLump = P("PSLump"); psWire = P("PSWire"); psBulb = P("PSBulb"); psDrift = P("PSDrift"); psFlake = P("PSFlake"); psFire = P("PSFire"); psEmber = P("PSEmber"); psLitter = P("PSLitter"); psRibbon = P("PSRibbon"); psPowder = P("PSPowder"); psPaper = P("PSPaper"); psPuff = P("PSPuff"); psSpot = P("PSSpot"); psArc = P("PSArc"); psVeil = P("PSVeil"); psResolve = P("PSResolve"); psBright = P("PSBright"); psDown = P("PSDown"); psBlur = P("PSBlur"); psFinal = P("PSFinal");
+        wrap = Keep(Device.CreateSamplerState(new SamplerDescription(Filter.Anisotropic, TextureAddressMode.Wrap, TextureAddressMode.Wrap, TextureAddressMode.Wrap, -.3f, 8, ComparisonFunction.Never, 0, float.MaxValue))); clamp = Keep(Device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Clamp, TextureAddressMode.Clamp, TextureAddressMode.Clamp, 0, 1, ComparisonFunction.Never, 0, float.MaxValue)));
+        solid = Keep(Device.CreateBlendState(BlendDescription.Opaque)); over = Keep(Device.CreateBlendState(new BlendDescription(Blend.One, Blend.InverseSourceAlpha, Blend.One, Blend.InverseSourceAlpha))); on = Keep(Device.CreateDepthStencilState(DepthStencilDescription.Default)); look = Keep(Device.CreateDepthStencilState(DepthStencilDescription.DepthRead)); off = Keep(Device.CreateDepthStencilState(DepthStencilDescription.None)); two = Keep(Device.CreateRasterizerState(new RasterizerDescription(CullMode.None, Vortice.Direct3D11.FillMode.Solid) { MultisampleEnable = true, DepthClipEnable = false }));
+    }
+    private static ReadOnlyMemory<byte> Encoding(byte[] b, int at, int n) => new(b, at, n);
+    private T Keep<T>(T x) where T : IDisposable { own.Add(x); return x; } private T Sized<T>(T x) where T : IDisposable { sized.Add(x); return x; } private ID3D11Buffer Const(int size) => Keep(Device.CreateBuffer(new BufferDescription((uint)((size + 15) / 16 * 16), BindFlags.ConstantBuffer)));
+    private byte[] Make(string e, string t) => Compiler.Compile(code, e, "Feast.hlsl", t, ShaderFlags.OptimizationLevel3).ToArray(); private ID3D11VertexShader V(string e) => Keep(Device.CreateVertexShader(Make(e, "vs_5_0"))); private ID3D11PixelShader P(string e) => Keep(Device.CreatePixelShader(Make(e, "ps_5_0")));
+    private ID3D11ShaderResourceView Structured(byte[] b, int n, int stride) { ID3D11Buffer q; fixed (byte* p = b) q = Keep(Device.CreateBuffer(new BufferDescription((uint)b.Length, BindFlags.ShaderResource, ResourceUsage.Immutable, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, (uint)stride), new SubresourceData((nint)p))); return Keep(Device.CreateShaderResourceView(q)); }
+    private ID3D11ShaderResourceView Picture(string name, bool srgb, bool flat_ = false)
+    {
+        var dec = BitmapDecoder.Create(new Uri(Path.Combine(Folder, name + ".png")), BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad); BitmapSource b = new FormatConvertedBitmap(dec.Frames[0], PixelFormats.Bgra32, null, 0); int s = b.PixelWidth, t = b.PixelHeight; var px = new byte[s * t * 4]; b.CopyPixels(px, s * 4, 0);
+        var tex = Keep(Device.CreateTexture2D(new Texture2DDescription(srgb ? Format.B8G8R8A8_UNorm_SRgb : Format.B8G8R8A8_UNorm, (uint)s, (uint)t, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, miscFlags: ResourceOptionFlags.GenerateMips))); fixed (byte* p = px) ctx.UpdateSubresource(tex, 0, null, (nint)p, (uint)(s * 4), 0); var v = Keep(Device.CreateShaderResourceView(tex)); ctx.GenerateMips(v); return v;
+    }
+
+    public void Resize(int width, int height)
+    {
+        if (width == w && height == h) return; foreach (var x in sized) x.Dispose(); sized.Clear(); w = width; h = height; Samples = (long)w * h > 3_200_000 ? 4 : 8; ID3D11Texture2D T(int a, int b, Format f, BindFlags bind, int s = 1) => Sized(Device.CreateTexture2D(new Texture2DDescription(f, (uint)Math.Max(1, a), (uint)Math.Max(1, b), 1, 1, bind, sampleCount: (uint)s))); const Format F = Format.R16G16B16A16_Float;
+        ms = T(w, h, F, BindFlags.RenderTarget | BindFlags.ShaderResource, Samples); msS = Sized(Device.CreateShaderResourceView(ms)); msV = Sized(Device.CreateRenderTargetView(ms)); depth = Sized(Device.CreateDepthStencilView(T(w, h, Format.D32_Float, BindFlags.DepthStencil, Samples))); flat = T(w, h, F, BindFlags.ShaderResource | BindFlags.RenderTarget); flatS = Sized(Device.CreateShaderResourceView(flat)); flatV = Sized(Device.CreateRenderTargetView(flat));
+        for (int i = 0; i < 4; i++) { int k = i < 2 ? 2 : 8; var t = T(w / k, h / k, F, BindFlags.ShaderResource | BindFlags.RenderTarget); glow[i] = (Sized(Device.CreateRenderTargetView(t)), Sized(Device.CreateShaderResourceView(t))); } shot = null; staging = null;
+    }
+    private Own o; private void Set(Vector4 a, Vector4 b = default, Vector4 c = default, Vector4 d = default, Vector4 e = default, Vector4 f = default) { o = new() { A = a, B = b, C = c, D = d, E = e, F = f }; ctx.UpdateSubresource(o, cbOwn); }
+    private void Use(ID3D11VertexShader v, ID3D11PixelShader p, bool strip = true) { ctx.VSSetShader(v); ctx.PSSetShader(p); ctx.IASetPrimitiveTopology(strip ? PrimitiveTopology.TriangleStrip : PrimitiveTopology.TriangleList); }
+
+    /// <summary>One layer of the moment into the given target of the size of the window.</summary>
+    public void Render(Air a, bool front, ID3D11RenderTargetView to)
+    {
+        var f = new Frame { Size = new(w, h, 1f / w, 1f / h), Cam = new(a.X, a.Y, a.Q, a.Time), Look = new(Air.Sin, Air.Cos, Air.Edge, front ? 1 : 0), Snow = new(a.Fall, a.FallFrom, a.FallTo, a.Drift), Tree = new(a.TreeAt, a.Folded), Tree2 = new(a.TreeSize, a.TreeLean, a.TreeSnow, a.Lit), Tree3 = new(a.Star, 0, a.Hung, a.Burn), Sky = new(a.Sky, 0), SkyAt = new(a.SkyAt, a.Veil), Wide = new(a.Half, a.Scale, 0, a.Middle) };
+        for (int i = 0; i < 8 && i < a.Feet.Count; i++) { var q = a.Feet[i]; f.Blob[i * 4] = q.X; f.Blob[i * 4 + 1] = q.Y; f.Blob[i * 4 + 2] = q.Half; f.Blob[i * 4 + 3] = q.Deep; if (q.High > 0) { f.Cast[i * 4] = q.Low; f.Cast[i * 4 + 1] = q.High; f.Cast[i * 4 + 2] = q.Dark; } } f.Night = new(a.Tree && !a.TreeFront ? Math.Clamp(1 - a.Folded, 0, 1) : 0, 0, a.Litter, Samples); ReadOnlySpan<Vector3> tone = [new(1.9f, 1.25f, .50f), new(1.9f, .16f, .10f), new(.18f, 1.5f, .34f), new(.16f, .55f, 2.1f), new(1.9f, .62f, .08f)]; for (int i = 0; i < 5; i++) { f.Bulb[i * 4] = tone[i].X; f.Bulb[i * 4 + 1] = tone[i].Y; f.Bulb[i * 4 + 2] = tone[i].Z; f.Bulb[i * 4 + 3] = a.Lamps[i]; }
+        { var (p, q) = a.Rim; var n = p == q ? new Vector2(0, -1) : Vector2.Normalize(new(q.Y - p.Y, p.X - q.X)); if (n.Y > 0) n = -n; f.Cut = p == q ? default : new(n, -Vector2.Dot(n, p), 1); } ctx.UpdateSubresource(f, cbFrame);
+        var things = a.Things.Where(x => x.Front == front && x.Alpha > .003f && parts.ContainsKey(x.Mesh)).OrderBy(x => x.Mesh, StringComparer.Ordinal).Take(MaxThings).ToArray(); if (things.Length > 0) { Span<Inst> q = stackalloc Inst[things.Length]; for (int i = 0; i < things.Length; i++) { var m = things[i].M; q[i] = new() { A = new(m.M11, m.M21, m.M31, m.M41), B = new(m.M12, m.M22, m.M32, m.M42), C = new(m.M13, m.M23, m.M33, m.M43), E = new(things[i].Glow, things[i].Alpha, things[i].Mesh is "star" ? 3 : things[i].Mesh is "snowball" or "lump" || things[i].Mesh.StartsWith("cover") ? 1 : 0, things[i].In ? 1 : 0) }; } ctx.UpdateSubresource<Inst>(q, insts, 0, 0, 0, new Box(0, 0, 0, things.Length * 64, 1, 1)); }
+        ctx.ClearState(); ctx.OMSetRenderTargets(msV!, depth!); ctx.ClearRenderTargetView(msV!, new Color4(0, 0, 0, 0)); ctx.ClearDepthStencilView(depth!, DepthStencilClearFlags.Depth, 1, 0); ctx.RSSetViewport(0, 0, w, h); ctx.RSSetState(two); ctx.OMSetBlendState(over); ctx.OMSetDepthStencilState(off);
+        ID3D11Buffer[] cb = [cbFrame, cbOwn, cbMany]; ctx.VSSetConstantBuffers(0, cb); ctx.PSSetConstantBuffers(0, cb); ID3D11ShaderResourceView[] data = [verts, instsV, branches, cards, lumps, lamps, sparks, keys]; ctx.VSSetShaderResources(0, data); ctx.VSSetShaderResource(16, carpet); ctx.PSSetShaderResource(5, lamps); ctx.PSSetShaderResource(16, carpet); ctx.PSSetShaderResource(17, twigN); ctx.PSSetShaderResource(18, snowN); ctx.PSSetShaderResource(12, snow); ctx.PSSetSampler(0, wrap); ctx.PSSetSampler(1, clamp); ctx.IASetIndexBuffer(index, Format.R32_UInt, 0);
+        if (!front) { if (a.Veil > .004f) { Use(vsFull, psVeil, false); ctx.Draw(3, 0); } Puffs(a, false); Shots(a, false, 'f'); Flakes(a, false); ctx.OMSetDepthStencilState(on); Drift(a, true); }
+        ctx.OMSetDepthStencilState(on); if (a.Tree && a.TreeFront == front) TheTree(a);
+        for (int i = 0; i < things.Length;) { int n = 1; while (i + n < things.Length && things[i + n].Mesh == things[i].Mesh) n++; var (sheet, start, count) = parts[things[i].Mesh]; Use(vsItem, psItem, false); ctx.PSSetShaderResources(8, sheets[sheet]); Set(new(i, 0, 0, 0)); ctx.DrawIndexedInstanced(count, (uint)n, start, 0, 0); i += n; }
+        if (front) Drift(a, false); Paper(a, front); ctx.OMSetDepthStencilState(look); if (a.Tree && a.TreeFront == front && a.Burn > .01f) { Use(vsBulb, psBulb); Set(new(1, 1, .40f * a.Burn, 0)); ctx.DrawInstanced(4, nLamps, 0, 0); } ctx.OMSetDepthStencilState(off);
+        Spots(a, front); if (front) { Shots(a, true, 'w'); Puffs(a, true); Arcs(a); Shots(a, true, 'f'); Shots(a, true, 'p'); Flakes(a, true); } else Shots(a, false, 'w');
+        // light round the lamps and the fire: a near and a far halo
+        ctx.OMSetBlendState(solid); ctx.OMSetRenderTargets(flatV!); Use(vsFull, psResolve, false); ctx.PSSetShaderResource(19, msS!); ctx.Draw(3, 0); ctx.PSUnsetShaderResource(19); int w2 = Math.Max(1, w / 2), h2 = Math.Max(1, h / 2), w8 = Math.Max(1, w / 8), h8 = Math.Max(1, h / 8); float s = Math.Clamp(a.Scale, .7f, 2.4f);
+        Pass(0, w2, h2, psBright, flatS!); Set(new(s * .9f / w2, 0, 0, 0)); Pass(1, w2, h2, psBlur, glow[0].S); Set(new(0, s * .9f / h2, 0, 0)); Pass(0, w2, h2, psBlur, glow[1].S); Set(new(2f / w2, 2f / h2, 0, 0)); Pass(2, w8, h8, psDown, glow[0].S); Set(new(s * 1.1f / w8, 0, 0, 0)); Pass(3, w8, h8, psBlur, glow[2].S); Set(new(0, s * 1.1f / h8, 0, 0)); Pass(2, w8, h8, psBlur, glow[3].S);
+        Set(new(a.Fade, 0, 0, 0)); ctx.PSUnsetShaderResource(13); ctx.OMSetRenderTargets(to); ctx.RSSetViewport(0, 0, w, h); ctx.VSSetShader(vsFull); ctx.PSSetShader(psFinal); ctx.PSSetShaderResource(13, flatS!); ctx.PSSetShaderResource(14, glow[0].S); ctx.PSSetShaderResource(15, glow[2].S); ctx.Draw(3, 0); ctx.OMSetRenderTargets((ID3D11RenderTargetView)null!);
+    }
+    private void Pass(int to, int pw, int ph, ID3D11PixelShader p, ID3D11ShaderResourceView from) { ctx.PSUnsetShaderResource(13); ctx.OMSetRenderTargets(glow[to].T); ctx.RSSetViewport(0, 0, pw, ph); Use(vsFull, p, false); ctx.PSSetShaderResource(13, from); ctx.Draw(3, 0); }
+    private void Drift(Air a, bool back) { if (a.Drift < .05f) return; ctx.OMSetDepthStencilState(on); Set(new(0, 0, a.StarGlow, 0)); Use(vsDrift, psDrift, false); ctx.Draw(260 * 18 * 6, 0); }
+    private void Flakes(Air a, bool front) { if (a.Fall <= .001f) return; float k = w * h / 1e6f, most = (front ? 420 : 1500) * Math.Clamp(k, .3f, 3) / Math.Max(1, a.Scale * a.Scale * .8f); Use(vsFlake, psFlake); ctx.PSSetShaderResource(11, flakes); Set(new(most, a.Round ? 1 : 0, 0, 0)); ctx.DrawInstanced(4, (uint)Math.Ceiling(most * Math.Min(1.6f, a.Fall)), 0, 0); }
+    private void TheTree(Air a)
+    {
+        Use(vsItem, psItem, false); var (sheet, start, count) = parts["trunk"]; var m = Matrix4x4.CreateScale(a.TreeSize * .62f, a.TreeSize * .62f, a.TreeSize * 112 / 147f) * Matrix4x4.CreateRotationY(a.TreeLean) * Matrix4x4.CreateTranslation(a.TreeAt); Inst t = new() { A = new(m.M11, m.M21, m.M31, m.M41), B = new(m.M12, m.M22, m.M32, m.M42), C = new(m.M13, m.M23, m.M33, m.M43), E = new(0, 1, 2, a.TreeIn ? 1 : 0) }; ctx.UpdateSubresource<Inst>(new ReadOnlySpan<Inst>(in t), insts, 0, 0, 0, new Box((MaxThings - 1) * 64, 0, 0, MaxThings * 64, 1, 1)); ctx.PSSetShaderResources(8, sheets[sheet]); ctx.PSSetShaderResource(11, bark); ctx.PSSetShaderResource(17, barkN); Set(new(MaxThings - 1, a.TreeIn ? 1 : 0, 0, 0)); ctx.DrawIndexedInstanced(count, 1, start, 0, 0);
+        Set(new(0, a.TreeIn ? 1 : 0, a.StarGlow, 0)); Use(vsTwig, psTwig, false); ctx.PSSetShaderResource(11, twig); ctx.PSSetShaderResource(17, twigN); ctx.DrawInstanced(6, nCards * 2, 0, 0); if (a.TreeSnow > .01f) { Use(vsLump, psLump, false); (_, start, count) = parts["lump"]; ctx.DrawIndexedInstanced(count, nLumps, start, 0, 0); }
+        if (a.Hung > .001f) { Use(vsWire, psWire); ctx.DrawInstanced(14, nLamps - 1, 0, 0); Set(default); Use(vsBulb, psBulb); ctx.DrawInstanced(4, nLamps, 0, 0); }
+    }
+    /// <summary>Ribbons, and the pieces that lie on the snow.</summary>
+    private void Paper(Air a, bool front)
+    {
+        if (a.Litter > .005f && a.Drift > 1) { Set(default); Use(vsLitter, psLitter); ctx.DrawInstanced(10, 900, 0, 0); }
+        foreach (var x in a.Ribbons) { if (!x.Split && x.Front != front || x.T < 0 || !Tracks.TryGetValue(x.Track, out var t)) continue; Set(new(x.Seed < 0 ? -1 : 1, 0, 0, x.T), new(x.Shift, x.Split ? 1 : 0), new(1, t.Long, 0, MathF.Abs(x.Seed)), new(t.Start, 26, t.Keys, t.First), new(t.Fps, 0, 0, 0)); Use(vsRibbon, psRibbon); ctx.DrawInstanced(462, (uint)(t.Count / 26), 0, 0); }
+    }
+    private void Shots(Air a, bool front, char kind)
+    {
+        foreach (var x in a.Shots) { if (x.Front != front || x.Look != kind || x.T < 0 || !Tracks.TryGetValue(x.Track, out var t) || x.T > t.Long + x.Tail) continue; Set(new(x.At, x.Scale, x.T), new(x.A, kind == 'w' ? x.Mirror : x.End), new(x.B, x.Tail), new(t.Start, t.Count, t.Keys, t.First), new(t.Fps, x.Size, x.Bright, x.Shutter), new(x.Slant, x.Gold, .055f, 1)); if (kind == 'f') { Use(vsFire, psFire); ctx.DrawInstanced(28, (uint)t.Count, 0, 0); if (x.Embers > 0) { Use(vsEmber, psEmber); ctx.DrawInstanced(4, (uint)(t.Count * x.Embers), 0, 0); } } else { Use(kind == 'w' ? vsPowder : vsPaper, kind == 'w' ? psPowder : psPaper); ctx.DrawInstanced(kind == 'w' ? 4u : 10u, (uint)t.Count, 0, 0); } }
+    }
+    private void Many(int n, Func<int, (Vector4, Vector4, Vector4)> get) { Span<Vector4> d = stackalloc Vector4[192]; d.Clear(); for (int i = 0; i < n; i++) (d[i], d[64 + i], d[128 + i]) = get(i); ctx.UpdateSubresource<Vector4>(d, cbMany); ctx.DrawInstanced(4, (uint)n, 0, 0); }
+    private void Puffs(Air a, bool front) { var p = a.Puffs.Where(x => x.Front == front && x.Alpha > .004f).TakeLast(64).ToArray(); if (p.Length == 0) return; Use(vsPuff, psPuff); ctx.PSSetShaderResource(11, smoke); Many(p.Length, i => (new(p[i].At, p[i].R, p[i].Frame), new(p[i].Turn, p[i].Alpha, 0, 0), new(p[i].Light, 1))); }
+    private void Spots(Air a, bool front) { var p = a.Spots.Where(x => x.Front == front).TakeLast(64).ToArray(); if (p.Length == 0) return; Use(vsPuff, psSpot); Many(p.Length, i => (new(p[i].At, p[i].R, 0), new(0, p[i].Star, 0, 0), new(p[i].C, 1))); }
+    private void Arcs(Air a) { var p = a.Arcs.Where(x => x.Power > .01f).Take(64).ToArray(); if (p.Length == 0) return; Use(vsArc, psArc); Span<Vector4> d = stackalloc Vector4[192]; d.Clear(); for (int i = 0; i < p.Length; i++) { d[i] = new(p[i].A, p[i].B.X, p[i].B.Y); d[64 + i] = new(p[i].Seed, p[i].Power, p[i].Thick, p[i].Bend); d[128 + i] = new(p[i].C, 1); } ctx.UpdateSubresource<Vector4>(d, cbMany); ctx.DrawInstanced(82, (uint)p.Length, 0, 0); }
+
+    /// <summary>For the tests: the layer as a picture in memory, BGRA, premultiplied.</summary>
+    public byte[] Shoot(Air a, bool front)
+    {
+        if (shot is null) { shot = Sized(Device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.RenderTarget))); shotV = Sized(Device.CreateRenderTargetView(shot)); staging = Sized(Device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read))); }
+        Render(a, front, shotV!); ctx.CopyResource(staging!, shot); ctx.Map(staging!, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None, out var m).CheckError(); var o = new byte[w * h * 4]; for (int y = 0; y < h; y++) Marshal.Copy((nint)((byte*)m.DataPointer + y * m.RowPitch), o, y * w * 4, w * 4); ctx.Unmap(staging!, 0); return o;
+    }
+    public void Dispose() { foreach (var x in sized) x.Dispose(); foreach (var x in own) x.Dispose(); ctx.Dispose(); Device.Dispose(); }
+}

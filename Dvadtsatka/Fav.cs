@@ -37,12 +37,19 @@ internal sealed class FavSettings
     {
         var parts = name.Split([' ', '-', '.', '_', '(', ')', ':'], StringSplitOptions.RemoveEmptyEntries); return words.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w => name.StartsWith(w, StringComparison.CurrentCultureIgnoreCase) || parts.Any(p => p.StartsWith(w, StringComparison.CurrentCultureIgnoreCase)));
     }
+    /// <summary>A server without a dot is an address only with a port or a path: a single word is a search.</summary>
+    private static readonly System.Text.RegularExpressions.Regex Near = new(@"^[A-Za-z][A-Za-z0-9_-]+(:\d{2,5}(/.*)?|/.*)$");
     /// <summary>What was typed as an address of a site: "youtube.com" becomes "https://youtube.com/". Null: this is no address.</summary>
-    public static Fav? Address(string s)
+    public static Fav? Address(string s) => Address(s, out _);
+    /// <summary>The same, and why it is no address. In a company network the name of a server has no dot: "http://portal/", "server:8080", "wiki/page".</summary>
+    public static Fav? Address(string s, out string why)
     {
-        s = s.Trim(); if (s.Length is < 4 or > 2000 || s.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) return null; int at = s.IndexOf("://", StringComparison.Ordinal); if (at >= 0 && s[..at].ToLowerInvariant() is not ("http" or "https")) return null;
-        if (!Uri.TryCreate(at >= 0 ? s : "https://" + s, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.UserInfo.Length > 0) return null; int dot = u.Host.LastIndexOf('.'); if (dot <= 0 || dot > u.Host.Length - 3 && u.HostNameType == UriHostNameType.Dns) return null;
-        string host = u.Host; try { host = new System.Globalization.IdnMapping().GetUnicode(host); } catch (ArgumentException) { } if (host.StartsWith("www.")) host = host[4..]; var end = u.AbsolutePath.Trim('/'); return new() { Name = end.Length is > 0 and < 18 && !end.Contains('/') && !end.Contains('%') ? host + "/" + end : host, Target = u.AbsoluteUri };
+        s = s.Trim().Trim('"', '<', '>', '«', '»').TrimEnd(',', ';'); why = ""; if (s.Length == 0) { why = "Вставьте сюда ссылку на сайт"; return null; } if (s.Length > 2000) { why = "Ссылка слишком длинная"; return null; }
+        if (s.StartsWith("\\\\") || s.Length > 2 && s[1] == ':' && s[2] is '\\' or '/' || s.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) { why = "Это файл или папка, а нужен адрес сайта"; return null; } if (s.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) { why = "Это не адрес: в нём есть пробелы"; return null; }
+        int at = s.IndexOf("://", StringComparison.Ordinal); if (at >= 0 && s[..at].ToLowerInvariant() is not ("http" or "https")) { why = "Адрес должен начинаться с http:// или https://"; return null; } bool near = at < 0 && Near.IsMatch(s);
+        if (!Uri.TryCreate(at >= 0 ? s : (near ? "http://" : "https://") + s, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.Host.Length == 0) { why = "Не похоже на адрес сайта"; return null; } if (u.UserInfo.Length > 0) { why = "Уберите из ссылки имя и пароль"; return null; }
+        int dot = u.Host.LastIndexOf('.'); if (at < 0 && !near && (dot <= 0 || dot > u.Host.Length - 3 && u.HostNameType == UriHostNameType.Dns)) { why = "Не похоже на адрес. Внутренний пишите так: http://portal"; return null; }
+        string host = u.Host; try { host = new System.Globalization.IdnMapping().GetUnicode(host); } catch (ArgumentException) { } if (host.StartsWith("www.")) host = host[4..]; var end = u.AbsolutePath.Trim('/'); return new() { Name = end.Length is > 0 and < 18 && !end.Contains('/') && !end.Contains('%') ? host + (u.IsDefaultPort ? "" : ":" + u.Port) + "/" + end : host + (u.IsDefaultPort ? "" : ":" + u.Port), Target = u.AbsoluteUri };
     }
     /// <summary>Opens it. False: Windows did not find it.</summary>
     public bool Open(Fav f)
@@ -106,7 +113,7 @@ internal static class Sites
 {
     private const int Most = 400_000; private static readonly Lazy<HttpClient> web = new(() => { var c = new HttpClient(new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = true, MaxAutomaticRedirections = 4, ConnectTimeout = TimeSpan.FromSeconds(5) }) { Timeout = TimeSpan.FromSeconds(8), MaxResponseContentBufferSize = Most }; c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0"); return c; });
     internal static string Folder => Path.Combine(Environment.GetEnvironmentVariable("PET_SETTINGS") is { Length: > 0 } s ? Path.GetDirectoryName(Path.GetFullPath(s))! : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Dvadtsatka"), "sites");
-    private static string File_(string target) => Path.Combine(Folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(new Uri(target).Host)))[..24] + ".png");
+    private static string File_(string target) => Path.Combine(Folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(new Uri(target) is { IsDefaultPort: false } u ? u.Authority : new Uri(target).Host)))[..24] + ".png");
     public static BitmapSource? Kept(string target) { var f = File_(target); if (!File.Exists(f)) return null; try { return Decode(File.ReadAllBytes(f)); } catch (IOException) { return null; } }
     /// <summary>The largest picture in the file, at most 128 pixels wide. Null: this is no picture.</summary>
     internal static BitmapSource? Decode(byte[] data)

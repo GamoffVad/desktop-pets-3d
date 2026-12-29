@@ -19,6 +19,7 @@ internal sealed partial class Brain
             else { hold = home; holdV = default; } d.Ready[0] = far < 9 * u && Velocity.Length() < 60 * u; return;
         }
         hasTarget = false; flySpeed = 1; hold = home; holdV = default; if (duoStep < 0) { duoStep = 0; step = 0; } static Vector2 Mix(Vector2 a, Vector2 b, float k, float high = 0) => Vector2.Lerp(a, b, k) - new Vector2(0, 4 * high * k * (1 - k));
+        if (d.Kind is Duo.Feast or Duo.Snow) hold = Story.Fly(d, c, t, u, Area.T + 74 * u);
         switch (d.Kind)
         {
             case Duo.Stowaway:
@@ -62,6 +63,7 @@ internal sealed partial class Brain
     /// <summary>What he does with his arms, head and face.</summary>
     private void PrankAct(Duo kind, float t, float w, float dt, bool live)
     {
+        if (kind is Duo.Feast or Duo.Snow) { FeastAct(t, w, dt, live); return; }
         var p = Pose; int s = duoSide; bool near = s > 0; float Sin(float hz, float phase = 0) => MathF.Sin((t * hz + phase) * 6.2832f); float In(float a, float z, float soft = .25f) => Smooth(a, a + soft, t) * (1 - Smooth(z - soft, z, t)); float Hit(float a, float fade = 7) => t < a ? 0 : MathF.Exp(-(t - a) * fade); bool Now(float a) => live && t >= a && t - dt < a;
         void Arm(bool right, float up, float forward = 0, float turn = 0) => p.Add(right ? "arm_R" : "arm_L", -forward * w, (right ? up : -up) * w, (right ? turn : -turn) * w); void Head(float nod, float tilt = 0, float turn = 0) => p.Add("head", nod * w, tilt * w, turn * w); void Body(float nod, float tilt = 0, float turn = 0, float x = 0, float z = 0) => p.Add("body", nod * w, tilt * w, turn * w, x * w, 0, z * w); void Face(float b, float o, float h) { if (live) face = (b, o, h); } void Look(float x, float y = 2) { if (live) lookAt = new(x, y); }
         void Laugh(float k) { if (k < .01f) return; float j = MathF.Sin(t * 30); Body(0, 4 * j * k, 0, 0, 2 * MathF.Abs(j) * k); Head(-7 * k, -6 * j * k); Arm(true, (28 + 10 * j) * k, 30 * k); Arm(false, (28 - 10 * j) * k, 30 * k); if (k > .3f) Face(0, 0, 1); }
@@ -141,7 +143,7 @@ internal sealed partial class NavBrain
             float room = Company.Reach(c.Shape, s) + 34 * Px, free = at_.X + s * room; if ((Position.X - at_.X) * s > 0 && (free - place) * s > 0 && free > Left && free < Right) { place = free; if (walking && (goalX - place) * s < 0) walking = false; }
             b.LookAt = walking ? new Vector3(b.X + Math.Sign(goalX - Position.X) * 160, -120, 74) : him; if (!walking) { b.Face = -s * 26; if (MathF.Abs(Position.X - place) > 42 * Px) Walk(place, 90); else Track(place); } b.Smile = .6f; d.Ready[1] = !walking && MathF.Abs(Velocity.X) < 12 * Px && MathF.Abs(Position.X - PlaceOf(d)) < 9 * Px; return;
         }
-        walking = false; Track(place); b.LookAt = him; b.LookShare = .85f;
+        walking = false; Track(place); b.LookAt = him; b.LookShare = .85f; if (d.Kind is Duo.Feast or Duo.Snow) { Feast(d, s, near, far, place, Crowd[0]!, c, him, dt); return; }
         switch (d.Kind)
         {
             case Duo.Taxi:
@@ -177,7 +179,7 @@ internal sealed partial class NavBrain
             case Duo.Push:
             {
                 float stand = at_.X + c.Tail.X + s * 27 * Px; bool first = at is > .8f and < 4.1f, second = at is > 7.8f and < 8.5f; if (At(.12f)) Say("ПОМОГУ!", 1.2f); if (at < .8f) { b.Hand[far] = Up(far, .8f); b.Fist(far, .9f); b.Smile = 1; }
-                if (first || second) { float k = first ? In(1.2f, 4.1f, .4f) : 1; Track(stand, c.V.X); b.Face = f * 58; b.Rooted = true; for (int i = 0; i < 2; i++) { b.Reach(i, tail + new Vector3(s * 5, i == near ? -9 : 9, i == near ? 6 : 0), 24); b.Fist(i, .05f); float p = at * 11 + i * MathF.PI; b.Foot[i] = new(0, 6 * MathF.Sin(p) * k, 2.4f * MathF.Max(0, MathF.Cos(p)) * k); b.FootTilt[i] = new(14 * MathF.Max(0, -MathF.Sin(p)) * k, 0, 0); } b.Pitch = 15 * k + 1.5f * MathF.Sin(at * 17); b.Sink = 2.6f * k; b.Lid = .45f; b.LidTilt = 8; b.LookAt = tail; b.Lamp = 1.4f; if (first && Each(.16f, 1.4f, 4)) Emit(Sprite.Puff, new(b.X + s * 14, -10, 4), new(s * R(20, 60), 0, R(3, 12)), R(8, 14), .5f, Dust); }
+                if (first || second) { float k = first ? In(1.2f, 4.1f, .4f) : 1; Human("push", first ? .8f : 7.8f, .7f, 0); Track(stand, c.V.X); b.Face = f * 58; b.Rooted = true; for (int i = 0; i < 2; i++) { b.Reach(i, tail + new Vector3(s * 5, i == near ? -9 : 9, i == near ? 6 : 0), 24); b.Fist(i, .05f); float p = at * 11 + i * MathF.PI; b.Foot[i] = new(0, 6 * MathF.Sin(p) * k, 2.4f * MathF.Max(0, MathF.Cos(p)) * k); b.FootTilt[i] = new(14 * MathF.Max(0, -MathF.Sin(p)) * k, 0, 0); } b.Pitch = 15 * k + 1.5f * MathF.Sin(at * 17); b.Sink = 2.6f * k; b.Lid = .45f; b.LidTilt = 8; b.LookAt = tail; b.Lamp = 1.4f; if (first && Each(.16f, 1.4f, 4)) Emit(Sprite.Puff, new(b.X + s * 14, -10, 4), new(s * R(20, 60), 0, R(3, 12)), R(8, 14), .5f, Dust); }
                 if (At(2.4f)) Say("У-У-УФ!", 1.5f); if (at is > 4.1f and < 5.45f) { Track(place + s * 15 * Px); b.Hand[near] = Fore(near, 3, 26, 58); b.Fist(near, .5f); b.Lid = .7f; b.Turn("head", 0, 7); } if (At(4.25f)) Say("ХМ...", 1); if (at is > 5.45f and < 5.8f) { Track(stand - s * 6 * Px, 0, 240); b.Rooted = true; b.Roll = -s * 16; b.LidTilt = 12; b.Swing(near, 60); }
                 if (At(5.75f)) { Stars(new(b.X - s * 20, -40, 58), 9, 80, Gold); Say("БАМ!", .8f); b.Whip(s * 200, 40); Puffs(40, 5); } if (at is > 5.8f and < 7.8f) { Track(place); float k = Hit(5.8f, 3); b.Roll = s * 16 * k * MathF.Cos((at - 5.8f) * 8); if (at < 6.6f) { b.Shape = Eyes.Spiral; b.Swing(0, 50 * k); b.Swing(1, 50 * k); } else b.Lid = .8f; } if (At(7.3f)) Say("А-А...", .8f);
                 if (at is > 8.5f and < 9.7f) { float k = In(8.5f, 9.7f, .2f); Track(place + f * 26 * Px); b.Rooted = true; b.Roll = f * 30 * k; b.Big = 1.3f; for (int i = 0; i < 2; i++) { b.Swing(i, 70 + 30 * MathF.Sin(at * 22 + i * 3)); b.Foot[i] = new(3, 6 * MathF.Sin(at * 18 + i * 3), 2); } } if (At(8.55f)) Say("О-О-ОЙ!", 1.2f); if (At(9.65f)) { b.Bump(-2.5f); Puffs(40, 5); }
@@ -195,7 +197,7 @@ internal sealed partial class NavBrain
             case Duo.Banter:
             {
                 var (ask, answer) = Company.Talk[d.Seed % Company.Talk.Length]; int way_ = d.Seed / 16 % 3; b.Face = -s * 24; if (At(.15f)) Say(ask, 2); if (ask == "БИ-БИП!" && At(.2f)) b.Whip(200, 60); float k = In(.2f, 2.2f); if (k > .05f) switch (way_) { case 0: b.Hand[near] = Fore(near, 24, 26, 54 + 3 * MathF.Sin(at * 9)); b.Point(near); break; case 1: b.Hand[near] = Up(near, .9f); Wave(near); break; default: Hands(.35f * k); Fists(.1f); b.Roll = -s * 5 * k; break; } b.Smile = at < 2.2f ? .8f : 0; if (at is > 2.4f and < 3.4f) b.Big = 1.1f;
-                if (answer is "ДА, ЧАЙНИК?" or "ЭТО ТЫ" or "САМ ТЫ") { if (at is > 2.9f and < 4) { b.Big = 1.3f; b.Hand[near] = Fore(near, 2, 28, 40); b.Point(near); } if (At(3)) Say("Я?!", 1); if (At(4.2f)) Say("ХА-ХА!", 1.3f); if (at > 4.1f) Laugh(In(4.1f, 5.7f)); } else { if (At(3.6f)) Say(d.Seed % 2 == 0 ? "ХИ-ХИ" : "НУ-НУ", 1.4f); if (at > 3.5f) Laugh(In(3.5f, 5.7f)); } break;
+                Human("talk", .2f, .8f, .2f); if (answer is "ДА, ЧАЙНИК?" or "ЭТО ТЫ" or "САМ ТЫ") { if (at is > 2.9f and < 4) { b.Big = 1.3f; b.Hand[near] = Fore(near, 2, 28, 40); b.Point(near); } if (At(3)) Say("Я?!", 1); if (At(4.2f)) Say("ХА-ХА!", 1.3f); if (at > 4.1f) Laugh(In(4.1f, 5.7f)); } else { if (At(3.6f)) Say(d.Seed % 2 == 0 ? "ХИ-ХИ" : "НУ-НУ", 1.4f); if (at > 3.5f) Laugh(In(3.5f, 5.7f)); } break;
             }
             case Duo.Toss:
             {

@@ -65,10 +65,10 @@ internal sealed class ViewTile(IDesk m, string title, bool balls, Func<bool> cho
     public override bool Tick(double dt) { bool b = Go(ref on, chosen() ? 1 : 0, 14, dt); if (b) InvalidateVisual(); return base.Tick(dt) | b; }
     protected override void Paint(DrawingContext d)
     {
-        double w = ActualWidth, h = ActualHeight; Plate(d, S.Card); if (on > .01) d.DrawRoundedRectangle(Skin.Fill(S.Accent, S.Contrast ? 0 : .14 * on), Skin.Line(S.Accent, 2, on), new(1, 1, w - 2, h - 2), Round - 1, Round - 1);
-        var c = Skin.Mix(S.Soft, S.Contrast ? S.Ink : S.Accent, Math.Max(on, Hover * .5)); var p = Skin.Line(c, 1.5); var o = new Point(26, h / 2);
+        double w = ActualWidth, h = ActualHeight; Plate(d, S.Card, 1, on); if (on > .01 && !S.Holo) d.DrawRoundedRectangle(Skin.Fill(S.Accent, S.Contrast ? 0 : .14 * on), Skin.Line(S.Accent, 2, on), new(1, 1, w - 2, h - 2), Round - 1, Round - 1);
+        var c = Skin.Mix(S.Soft, S.Contrast ? S.Ink : S.Accent, Math.Max(on, Hover * .5)); var p = Skin.Line(c, 1.5); var o = new Point(24, h / 2); d.PushTransform(new ScaleTransform(.82, .82, o.X, o.Y));
         if (balls) foreach (var (x, y, r) in new[] { (-10.5, 4.5, 5.0), (10.5, 4.5, 5), (0, -2.5, 7.5) }) { var q = new Point(o.X + x, o.Y + y); d.DrawEllipse(Skin.Fill(S.Card), p, q, r, r); d.DrawEllipse(null, Skin.Line(c, 1, .6), q, r * .42, r); d.DrawEllipse(null, Skin.Line(c, 1, .6), q, r, r * .3); }
         else foreach (double a in new[] { -24.0, 24, 0 }) { d.PushTransform(new RotateTransform(a, o.X, o.Y + 14)); d.DrawRoundedRectangle(Skin.Fill(S.Card), p, new(o.X - 5.5, o.Y - 11, 11, 17), 2.5, 2.5); d.Pop(); }
-        var t = M.Text(Title, 13.5, true, S.Ink, w - 56); if (help.Length == 0) { d.DrawText(t, new(48, (h - t.Height) / 2)); return; } var n = M.Text(help, 11.5, false, S.Soft, w - 54); double y0 = (h - t.Height - n.Height) / 2; d.DrawText(t, new(48, y0)); d.DrawText(n, new(48, y0 + t.Height));
+        d.Pop(); var t = M.Text(Title, 13, false, S.Ink, w - 48); if (help.Length == 0) { d.DrawText(t, new(43, (h - t.Height) / 2)); return; } var n = M.Text(help, 10.5, false, S.Soft, w - 46); double y0 = (h - t.Height - n.Height) / 2; d.DrawText(t, new(43, y0)); d.DrawText(n, new(43, y0 + t.Height));
     }
 }

@@ -1,18 +1,18 @@
 using System.Numerics;
 namespace Dvadtsatka;
 
-internal enum Scene { Wave, Dance, Flip, Barrel, Stretch, Sneeze, Look, Juggle, Read, Balloon, Umbrella, Lens, Butterfly, Peek, Perch, Hiccup, Tag, Shiver, Yes, No, Tickle, Purr, Nod, Dizzy, Type, Bumped, Clap, Together, /* an arm up, light in the hand */ Hold }
+internal enum Scene { Wave, Dance, Flip, Barrel, Stretch, Sneeze, Look, Juggle, Read, Balloon, Umbrella, Lens, Butterfly, Peek, Perch, Hiccup, Tag, Shiver, Yes, No, Tickle, Purr, Nod, Dizzy, Type, Bumped, Clap, Together, /* an arm up, light in the hand */ Hold, /* a snowball has hit him; he throws one */ Snowed, Throw }
 
 /// <summary>Scenes: short pieces the pet plays by itself. Each adds turns to the bones, so the look, the breathing and the springs go on underneath.</summary>
 internal sealed partial class Brain
 {
-    internal const int BookSlot = 0, BalloonSlot = 1, UmbrellaSlot = 2, CapSlot = 3, LensSlot = 4, FlyerSlot = 5, WingL = 6, WingR = 7;
+    internal const int BookSlot = 0, BalloonSlot = 1, UmbrellaSlot = 2, LensSlot = 4, FlyerSlot = 5, WingL = 6, WingR = 7;
     internal static readonly (Scene Scene, string Name, float Length, float Weight)[] Book =
     [
         (Scene.Wave, "Привет", 2.8f, 1), (Scene.Dance, "Танец", 8, 1.6f), (Scene.Flip, "Сальто", 1.7f, .8f), (Scene.Barrel, "Бочка", 1.6f, .6f), (Scene.Stretch, "Потянуться", 3.4f, .8f), (Scene.Sneeze, "Чихнуть", 2.9f, .7f),
         (Scene.Look, "Оглядеться", 5.2f, 1.2f), (Scene.Juggle, "Чеканка", 7, 1.4f), (Scene.Read, "Книга", 13, 1.5f), (Scene.Balloon, "Шарик", 10, 1.3f), (Scene.Umbrella, "Зонтик", 10, 1.3f),
         (Scene.Lens, "Лупа", 8.5f, 1.3f), (Scene.Butterfly, "Бабочка", 13, 1.5f), (Scene.Peek, "Прятки", 9.5f, 1.1f), (Scene.Perch, "На окне", 16, 1.2f), (Scene.Hiccup, "Икота", 3.2f, .6f), (Scene.Tag, "Догонялки", 12, .7f), (Scene.Shiver, "Помехи", 1.9f, .4f),
-        (Scene.Yes, "", 1.5f, 0), (Scene.No, "", 1.5f, 0), (Scene.Tickle, "", 1.8f, 0), (Scene.Purr, "", 2.6f, 0), (Scene.Nod, "", 6.5f, 0), (Scene.Dizzy, "", 3.6f, 0), (Scene.Type, "Печать", 7, 0), (Scene.Bumped, "", 2.2f, 0), (Scene.Clap, "", 2.4f, 0), (Scene.Together, "", 1, 0), (Scene.Hold, "", 3, 0),
+        (Scene.Yes, "", 1.5f, 0), (Scene.No, "", 1.5f, 0), (Scene.Tickle, "", 1.8f, 0), (Scene.Purr, "", 2.6f, 0), (Scene.Nod, "", 6.5f, 0), (Scene.Dizzy, "", 3.6f, 0), (Scene.Type, "Печать", 7, 0), (Scene.Bumped, "", 2.2f, 0), (Scene.Clap, "", 2.4f, 0), (Scene.Together, "", 1, 0), (Scene.Hold, "", 3, 0), (Scene.Snowed, "", 2.9f, 0), (Scene.Throw, "", 2.2f, 0),
     ];
     private static float LengthOf(Scene s) => Book.First(b => b.Scene == s).Length;
 
@@ -40,7 +40,8 @@ internal sealed partial class Brain
     /// <summary>One stroke in the air: the hands take turns and reach for different places; now and then the right hand strikes a big "Enter".</summary>
     private void Tap()
     {
-        if (enter > 0) return; if (++sinceEnter > 13 + rnd.Next(9)) { sinceEnter = 0; enter = 1; return; }
+        if (enter > 0) return; if (++sinceEnter > 13 + rnd.Next(9)) { sinceEnter = 0; enter = 1; F.Key(true); return; }
+        F.Key();
         tapSide = rnd.Next(6) == 0 ? tapSide : !tapSide; glint = tapSide ? 1 : 2; glintAt = Pose.Time + .05f; if (tapSide) { tapL = 1; reachL = R(-1, 1); } else { tapR = 1; reachR = R(-1, 1); }
     }
 
@@ -57,7 +58,6 @@ internal sealed partial class Brain
         if (y < Area.T + 74 * Px || w.R - w.L < 200 * Px) return null; float x = Math.Clamp(home.X, w.L + 90 * Px, w.R - 90 * Px); return new(x, y);
     }
 
-    private void Wear(int slot, float size) { float s = size < 1 ? size * (1 + .35f * MathF.Sin(size * 3.14f)) : 1; Pose.Props[slot] = Matrix4x4.CreateScale(s) * Matrix4x4.CreateRotationY(.36f) * Matrix4x4.CreateTranslation(21, 0, 130) * Pose.HeadNow; }
     private Vector3 Hand(bool right) => Vector3.Transform(new Vector3(right ? -37 : 37, -4, 27), right ? Pose.ArmRNow : Pose.ArmLNow); // the tip of an arm where it is now; the robot's right is on the viewer's left
     private static float Pop(float t, float length, float quick = .35f) { float a = Math.Clamp(t / quick, 0, 1), b = Math.Clamp((length - t) / quick, 0, 1), s = Math.Min(a, b); return s <= 0 ? 0 : 1 + 2.2f * (s - 1) * (s - 1) * (s - 1) + 1.2f * (s - 1) * (s - 1); } // grows with a small jump past the full size
     private void Hold(int slot, float size, Vector3 where, float nod = 0, float tilt = 0, float turn = 0) { if (size <= .01f) return; const float D = MathF.PI / 180; Pose.Props[slot] = Matrix4x4.CreateScale(size) * Matrix4x4.CreateRotationY(tilt * D) * Matrix4x4.CreateRotationX(nod * D) * Matrix4x4.CreateRotationZ(turn * D) * Matrix4x4.CreateTranslation(where); }
@@ -178,6 +178,7 @@ internal sealed partial class Brain
             }
             case Scene.Shiver: { float g = MathF.Floor(t * 18); float j(float x) => MathF.Sin(g * 91.7f + x) * MathF.Cos(g * 37.3f + x * 2); bool off = t < 1.4f; if (off) { Head(5 * j(1), 8 * j(2), 10 * j(3)); Body(0, 4 * j(4), 0, 2.4f * j(5), 1.5f * j(6)); p.Glow = .45f + .8f * MathF.Abs(j(7)); Face(j(8) > .3f ? .9f : 0, j(9) > 0 ? 1 : 0, 0); } else Face(0, 1, 0); if (live && Once(0, t, 1.45f)) Sign(Sprite.Ask, 28, new(.5f, 1.2f, 1.7f)); break; }
             case Scene.Together: DuoAct(duoKind, t, w, dt, false); break;
+            case Scene.Snowed: Snowed(t, live, Arm, Head, Body, Face); break; case Scene.Throw: Throwing(t, live, Arm, Head, Body, Face); break;
             case Scene.Bumped:
             {
                 float d = MathF.Exp(-t * 4.5f), way = hitFrom.X >= 0 ? 1 : -1, up = 1 - Smooth(.5f, .9f, t), say = Smooth(.9f, 1.1f, t); if (live && Mate is { } m) lookAt = LookTo(ToRobot(m.Where(Crew!.Clock()) + m.Head)); Body(0, way * 20 * d * MathF.Cos(t * 10), 0, way * 5 * d); Head(-6 * d, way * 10 * d); Arm(true, 74 * up + 12 * MathF.Sin(t * 19) * up); Arm(false, 74 * up - 12 * MathF.Sin(t * 19) * up); if (live && Once(0, t, .02f)) Sign(Sprite.Bang, 30, new(1.6f, 1.3f, .5f));

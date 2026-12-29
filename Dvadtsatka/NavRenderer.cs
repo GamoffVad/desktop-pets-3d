@@ -15,6 +15,7 @@ internal struct Ray { public const int Beam = 0, Compass = 1, Globe = 2, Radar =
 /// <summary>Everything the picture of Navigator needs. Filled at the end of a step, so drawing never sees a half-made pose.</summary>
 internal sealed class NavPose
 {
+    public SceneLight Light;
     public readonly Matrix4x4[] Skin = new Matrix4x4[40]; public readonly Vector4[] Spots = new Vector4[4], EyeA = new Vector4[2], EyeB = new Vector4[2]; public Vector4 EyeC, EyeD, Lamp; public string Text = ""; public float TextWeight; public Matrix4x4? Ball; public float Time; public readonly List<Sprite> Sprites = []; public readonly List<Ray> Rays = [];
 }
 
@@ -54,7 +55,7 @@ internal sealed unsafe class NavRenderer : Stage
     {
         if (p.TextWeight > 0) Write(p.Text); float fov = 20 * MathF.PI / 180, dist = Span / 2 / MathF.Tan(fov / 2); var eye = new Vector3(0, -dist, FocusZ + 16); var at = new Vector3(0, 0, FocusZ);
         var view = Matrix4x4.CreateLookAt(eye, at, Vector3.UnitZ) * Matrix4x4.CreatePerspectiveFieldOfView(fov, (float)w / h, dist - 220, dist + 220); var key = Vector3.Normalize(new Vector3(-.55f, -.62f, .72f)); var mid = new Vector3(0, 0, 80); var light = Matrix4x4.CreateLookAt(mid + key * 260, mid, Vector3.UnitZ) * Matrix4x4.CreateOrthographic(236, 236, 20, 500);
-        var f = new Frame { ViewProj = Matrix4x4.Transpose(view), LightProj = Matrix4x4.Transpose(light), Eye = new(eye, 1), Fx = new(p.Time % 1000, 1, 0, 0), DieWorld = Matrix4x4.Identity, Size = new(1f / W, 1f / H, 2f / w, 2f / h) }; ctx.UpdateSubresource(f, cbFrame);
+        var f = new Frame { Scene = p.Light, ViewProj = Matrix4x4.Transpose(view), LightProj = Matrix4x4.Transpose(light), Eye = new(eye, 1), Fx = new(p.Time % 1000, 1, 0, 0), DieWorld = Matrix4x4.Identity, Size = new(1f / W, 1f / H, 2f / w, 2f / h) }; ctx.UpdateSubresource(f, cbFrame);
         var d = new FaceData { EyeC = p.EyeC, EyeD = p.EyeD, Lamp = p.Lamp, Text = new(p.TextWeight, 0, 0, 0) }; new Span<Vector4>(d.Spots, 4).Clear(); p.Spots.CopyTo(new Span<Vector4>(d.Spots, 4)); p.EyeA.CopyTo(new Span<Vector4>(d.EyeA, 2)); p.EyeB.CopyTo(new Span<Vector4>(d.EyeB, 2)); ctx.UpdateSubresource(d, cbFace);
         ID3D11Buffer[] cbs = [cbFrame, cbFrame, cbPart, cbSprites, cbNav, cbFace, cbLight]; ctx.VSSetConstantBuffers(0, cbs); ctx.PSSetConstantBuffers(0, cbs); ID3D11SamplerState[] sm = [wrap, compare, clamp]; ctx.PSSetSamplers(0, sm); ctx.PSUnsetShaderResource(3); ctx.PSUnsetShaderResource(4); ctx.PSUnsetShaderResource(5); ctx.PSSetShaderResource(7, glow); ctx.PSSetShaderResource(8, words);
         // shadow of the key light
