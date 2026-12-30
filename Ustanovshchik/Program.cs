@@ -17,8 +17,8 @@ internal static class Program
         string? After(string k) { int i = Array.IndexOf(args, k); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; } bool Has(string k) => args.Contains(k);
         try
         {
-            if (Has("--pack")) { int i = Array.IndexOf(args, "--pack"); Box.Pack(args[i + 1], args[i + 2]); return 0; }
-            var places = new Places(After("--test")); if (places.Test is not null && Environment.GetEnvironmentVariable("SETUP_SOFT") is not null) System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly; string? from = After("--from"); using var box = from is null ? Box.Open() : null; if (After("--pages") is { } pages) return new SetupWindow(places, box, box is null ? AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\') : null).Pages(pages);
+            if (Has("--pack")) { int i = Array.IndexOf(args, "--pack"); Box.Pack(args[i + 1], args[i + 2], After("--win8"), After("--win7"), After("--bootstrap")); return 0; }
+            var places = new Places(After("--test")); if (places.Test is not null && Environment.GetEnvironmentVariable("SETUP_SOFT") is not null) System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly; string? from = After("--from"); using var box = from is null ? Box.Open(places.Test != null && Has("--win8"), After("--package")) : null; if (After("--pages") is { } pages) return new SetupWindow(places, box, box is null ? AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\') : null).Pages(pages);
             if (box is null && from is null)
             {   // the exe that lives beside the pets
                 string home = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'); if (!File.Exists(Path.Combine(home, Job.List))) throw new Trouble(string.Equals(Path.GetFileName(Box.Self), Job.Remover, StringComparison.OrdinalIgnoreCase) ? "Рядом с этой программой нет установленных питомцев." : "Установщик скачан не полностью. Скачайте его ещё раз."); Job.MoveOut(home, string.Join(" ", args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))); return 0;

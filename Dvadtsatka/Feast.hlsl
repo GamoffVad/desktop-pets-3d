@@ -43,7 +43,10 @@ float LitAt(float z) { return Tree3.w * saturate((Tree2.w * 1.16 - z / 116 + .02
 void Near(float3 W, float3 N, float3 R, float rough, out float3 a, out float3 b)
 {
     a = 0; b = 0; if (Tree2.w * Tree3.w < .004) return; float w = lerp(.0012, .22, rough * rough);
-    [loop] for (uint i = 0; i < (uint)LAMPS; i += 2) { float4 l = Lamps[i]; float3 d = Tree.xyz + l.xyz * Tree2.x - W; float l2 = dot(d, d); if (l2 > 2600) continue; float r = sqrt(l2) + .01; d /= r; float3 c = Bulb[(uint)l.w].rgb * Bulb[(uint)l.w].w * LitAt(l.z); a += c * saturate(dot(d, N) * .8 + .2) * 26 / (l2 + 9); float size = 1.0 / (l2 + 1), m = 1 - saturate(dot(R, d)); b += c * exp(-m / (w + size)) * (size / (w + size) * 3.2 + .10) * 1.5; }
+    // Keep every lamp on the garland. For small reflections on toys, the
+    // compatibility path samples fewer neighbours and preserves their mean energy.
+    uint stride = Night.w == 1 ? 6 : 2;
+    [loop] for (uint i = 0; i < (uint)LAMPS; i += stride) { float4 l = Lamps[i]; float3 d = Tree.xyz + l.xyz * Tree2.x - W; float l2 = dot(d, d); if (l2 > 2600) continue; float r = sqrt(l2) + .01; d /= r; float3 c = Bulb[(uint)l.w].rgb * Bulb[(uint)l.w].w * LitAt(l.z) * (.5 * stride); a += c * saturate(dot(d, N) * .8 + .2) * 26 / (l2 + 9); float size = 1.0 / (l2 + 1), m = 1 - saturate(dot(R, d)); b += c * exp(-m / (w + size)) * (size / (w + size) * 3.2 + .10) * 1.5; }
 }
 /// what a shiny thing sees round itself: the studio above, white ground below, the lit tree beside it
 float3 Around(float3 W, float3 d, float a)
@@ -59,6 +62,7 @@ float Shadow(float3 p)
 struct Floor { float Sky, Key, Rim, Star; float3 G; };
 Floor OnFloor(float2 p)   // the light on the snow round the tree, counted in Houdini
 {
+    if (Night.x <= 0) { Floor unlit; unlit.Sky = unlit.Key = unlit.Rim = 1; unlit.Star = 0; unlit.G = 0; return unlit; }
     float2 u = clamp((p - Tree.xy - float2(-100, -34)) / float2(200, 90), 0, 1) * float2(80, 36); float2 i = min(floor(u), float2(79, 35)), f = u - i; uint at = (uint)(i.y * 81 + i.x); float4 v[3]; [unroll] for (int k = 0; k < 3; ++k) { uint o = at + k * 2997; v[k] = lerp(lerp(Carpet[o], Carpet[o + 1], f.x), lerp(Carpet[o + 81], Carpet[o + 82], f.x), f.y); }
     float g[5] = { v[1].x, v[1].y, v[1].z, v[1].w, v[2].x }; Floor r; float2 e = (p - Tree.xy) / float2(100, 80); float in_ = Night.x * smoothstep(1, .7, length(e)); r.Sky = lerp(1, v[0].x, in_); r.Key = lerp(1, v[0].y, in_); r.Rim = lerp(1, v[0].z, in_); r.Star = v[0].w * in_; r.G = Bunch(g) * Tree2.w * Tree3.w * Night.x; return r;
 }
@@ -113,18 +117,24 @@ struct Cov { float4 C : SV_Target; uint M : SV_Coverage; };
 Cov PSTwig(TOut i)
 {
     Box(i.Pos.xy, F0.y);
-    float4 t = Pic.Sample(Smp, i.UV); float w = max(fwidth(i.UV.x) * 1024, 1), a = saturate(t.a * (1 + .18 * log2(w)) * 1.25 - .06); float dither = HashF(floor(i.Pos.xy) + floor(i.Seed * 97)); uint m = (uint)floor(a * 8 + dither * .98); Cov o; o.M = (1u << m) - 1u; if (m == 0) discard;
+    float4 t = Pic.Sample(Smp, i.UV); float w = max(fwidth(i.UV.x) * 1024, 1), a = saturate(t.a * (1 + .18 * log2(w)) * 1.25 - .06); float dither = HashF(floor(i.Pos.xy) + floor(i.Seed * 97)); uint m = (uint)floor(a * Night.w + dither * .98); Cov o; o.M = (1u << m) - 1u; if (m == 0) discard;
     float3 V = float3(0, -Look.y, Look.x), D = normalize(i.D), Ng = normalize(i.N), S = normalize(cross(Ng, D)); float4 r = PicN.Sample(Smp, i.UV); r.xy = r.xy * 2 - 1; float3 N = normalize(Ng * max(r.z, .35) + D * r.x * 1.1 - S * r.y * 1.1); float deep = saturate(r.a * 2 - .45);
-    float3 base = max(t.rgb, 0) * float3(.36, .62, .50) * lerp(.62, 1.30, frac(i.Seed * 7.3)); base = lerp(base, base * float3(1.35, 1.12, .70), smoothstep(.55, 1, i.UV.x) * .6); /* young tips are lighter */ float sky = i.X.x * i.X.x * lerp(.45, 1.1, deep), key = i.X.y * lerp(.55, 1.1, deep), day = Day();
-    float3 Kc = float3(3.9, 3.25, 2.55) * day, Rl = normalize(float3(.86, .55, .45)), Rc = float3(1.5, 2.5, 3.9) * day; float3 c = Sun(N, V, Key, Kc * 1.55 * key, base, .035, .52, 0) + base * Kc * key * .12 + base * Studio(N, 1) * .70 * sky;
-    c += base * Rc * i.X.z * (.10 + .55 * pow(saturate(dot(N, Rl)), 2)); c += base * float3(1.25, 1.35, .55) * (Kc * .22 * i.X.y * pow(saturate(dot(-V, Key) * .5 + .5), 2) + Rc * .85 * i.X.z * pow(saturate(dot(-V, Rl)), 1.5)); /* light that comes through the needles */
+    // Deep green needles with cooler shadows and slightly lighter new growth.
+    // These are linear albedo values. Snow, glass ornaments and bulbs have their own materials.
+    float3 base = max(t.rgb, 0) * float3(.105, .285, .36) * lerp(.72, 1.21, frac(i.Seed * 7.3));
+    base *= lerp(1, float3(1.21, 1.18, .94), smoothstep(.55, 1, i.UV.x) * .6);
+    float sky = i.X.x * i.X.x * lerp(.45, 1.1, deep), key = i.X.y * lerp(.55, 1.1, deep), day = Day();
+    float3 Kc = float3(3.9, 3.25, 2.55) * day, Rl = normalize(float3(.86, .55, .45)), Rc = float3(1.5, 2.5, 3.9) * day; float3 c = Sun(N, V, Key, Kc * 1.55 * key, base, .021, .60, 0) + base * Kc * key * .12 + base * Studio(N, 1) * .70 * sky;
+    c += base * Rc * i.X.z * (.10 + .55 * pow(saturate(dot(N, Rl)), 2)); c += base * float3(.95, 1.17, .92) * (Kc * .22 * i.X.y * pow(saturate(dot(-V, Key) * .5 + .5), 2) + Rc * .85 * i.X.z * pow(saturate(dot(-V, Rl)), 1.5)); /* light that comes through the needles */
     c += base * Burst(i.W, N, .5) * (.25 + i.X.x) * 1.5; float3 g = i.L * lerp(.6, 1.35, deep); c += (base * 21 + .012) * g + base * float3(2.6, 1.7, .7) * min(i.X.w, 2.5) * F0.z * .9;
     float snow = Tree2.z * smoothstep(.80, 1.05, N.z * .5 + .5 + .30 * Noise(i.W.xz * .6)) * .30 * smoothstep(.55, .95, i.X.x); c = lerp(c, White(i.W, normalize(N + float3(0, -.2, .9)), .8, i.X.x, .92, i.X.y, g * 7), snow); o.C = float4(c, 1); return o;
 }
 struct LOut { float4 Pos : SV_Position; float3 W : TEXCOORD0; float3 N : NORMAL; float3 L : COLOR0; float A : TEXCOORD1; float2 X : TEXCOORD2; };
 LOut VSLump(uint v : SV_VertexID, uint n : SV_InstanceID)
 {
-    Vert i = Verts[v]; Lump m = Lumps[n]; Branch b = Branches[(uint)m.Branch]; float g = saturate(Tree2.z * 1.5 - m.Seed * .5); float s = sin(m.Turn), c = cos(m.Turn); float3 q = float3(i.P.x * c - i.P.y * s, i.P.x * s + i.P.y * c, i.P.z), k = float3(1.20, 1.05, .66) * m.Size * (.30 + .50 * g) * smoothstep(.45, .75, m.A[0] + .25 * m.Seed) * step(.02, g); LOut o; float3 l = m.P + q * k + float3(0, 0, k.z * .4); o.W = Stand(b.P + Fold(l, b)); o.Pos = Project(o.W); o.N = normalize(float3(i.N.x * c - i.N.y * s, i.N.x * s + i.N.y * c, i.N.z) / float3(1.55, 1.25, .62)); float r = length(b.P.xy + l.xy); o.A = saturate(r / 30 + .15); float h = LitAt(b.P.z + l.z); float e[5]; [unroll] for (int j = 0; j < 5; ++j) e[j] = m.A[4 + j]; o.L = Bunch(e) * h * (4 + 7 * saturate(.5 - o.N.z)); o.X = float2(lerp(m.A[0], .7, Tree.w), lerp(m.A[1], .8, Tree.w)); return o;
+    Vert i = Verts[v]; Lump m = Lumps[n]; Branch b = Branches[(uint)m.Branch]; float g = saturate(Tree2.z * 1.5 - m.Seed * .5);
+    if (g < .02 || m.A[0] + .25 * m.Seed <= .45) { LOut empty = (LOut)0; empty.Pos = float4(2, 2, 2, 1); return empty; }
+    float s = sin(m.Turn), c = cos(m.Turn); float3 q = float3(i.P.x * c - i.P.y * s, i.P.x * s + i.P.y * c, i.P.z), k = float3(1.20, 1.05, .66) * m.Size * (.30 + .50 * g) * smoothstep(.45, .75, m.A[0] + .25 * m.Seed) * step(.02, g); LOut o; float3 l = m.P + q * k + float3(0, 0, k.z * .4); o.W = Stand(b.P + Fold(l, b)); o.Pos = Project(o.W); o.N = normalize(float3(i.N.x * c - i.N.y * s, i.N.x * s + i.N.y * c, i.N.z) / float3(1.55, 1.25, .62)); float r = length(b.P.xy + l.xy); o.A = saturate(r / 30 + .15); float h = LitAt(b.P.z + l.z); float e[5]; [unroll] for (int j = 0; j < 5; ++j) e[j] = m.A[4 + j]; o.L = Bunch(e) * h * (4 + 7 * saturate(.5 - o.N.z)); o.X = float2(lerp(m.A[0], .7, Tree.w), lerp(m.A[1], .8, Tree.w)); return o;
 }
 float4 PSLump(LOut i) : SV_Target { float3 N = normalize(i.N), n = GroundN.Sample(Smp, i.W.xz * .07).xyz * 2 - 1; N = normalize(N + float3(n.x, 0, -n.y) * .5); return float4(White(i.W, N, .8, i.X.x * saturate(N.z * .5 + .75), .95, i.X.y, i.L) + Glitter(i.W * 1.4, N, Cam.w) * .8, 1); }
 
@@ -150,13 +160,13 @@ float Drift(float2 p)
     float g = Snow.w, n = Noise(p * float2(.021, .05) + 7) * .62 + Noise(p * float2(.058, .09) + 31) * .28 + Noise(p * .17) * .10, wide = Noise(float2(p.x * .013 + 3, 5.5)), lip = Noise(float2(p.x * .047 + 11, 2.5)) * .65 + Noise(float2(p.x * .13, 8.5)) * .35;
     float side = saturate((Wide.x - abs(p.x - Wide.w) + (n - .5) * min(60, Wide.x * .3)) / min(95, Wide.x * .72)); side = side * side * (3 - 2 * side) * smoothstep(0, 34, Wide.x - abs(p.x - Wide.w)); float hill = (p.x - Wide.w) / (Wide.x * .52), heap = Wide.x < 100 ? .5 + 1.1 * exp(-hill * hill) : .50 + 2.1 * wide * wide; /* a little heap or a long drift */ float far = lerp(3, FAR, saturate(g / 5)) + (lip - .5) * 13, back = saturate((far - p.y) / 22), fr = saturate((p.y + Look.z + 1) / 10), front = sqrt(saturate(fr * (2 - fr))), keep = .15 + .85 * saturate((p.y + Look.z) / 8); back = back * back * (3 - 2 * back);
     float cover = saturate(g * .95 + .35 - 1.7 * (1 - n) - (1 - side) * (1.5 + .25 * g)); cover = cover * cover * (3 - 2 * cover); float h = g * side * (.4 + .6 * front) * back * cover * (.30 + 1.05 * n) * heap; h += cover * min(g, 4) * .055 * (Noise(p * float2(.22, .75) + 17) - .5) * side * back; /* ripples of the wind */
-    [unroll] for (int i = 0; i < 8; ++i) { float2 d = (p - Blob[i].xy) / max(Blob[i].z, 1); float r2 = dot(d, d * float2(1, 7)); h += keep * cover * side * g * Blob[i].w * (.50 * exp(-pow(sqrt(r2) - 1.35, 2) * 7) - .60 * exp(-r2 * 1.3)); } float low = 0, rim = 0; [loop] for (int j = 0; j < (int)Crowd.x; ++j) { float2 d = (p - Step[j].xy) / Step[j].z; d.y *= .8; float r = length(d) + (n - .5) * .5; low = max(low, Step[j].w * smoothstep(1.30, .75, r)); rim = max(rim, Step[j].w * exp(-(r - 1.55) * (r - 1.55) * 9)); }
+    [unroll] for (int i = 0; i < 8; ++i) { float2 d = (p - Blob[i].xy) / max(Blob[i].z, 1); float r2 = dot(d, d * float2(1, 7)), rimDistance = sqrt(r2) - 1.35; h += keep * cover * side * g * Blob[i].w * (.50 * exp(-rimDistance * rimDistance * 7) - .60 * exp(-r2 * 1.3)); } float low = 0, rim = 0; [loop] for (int j = 0; j < (int)Crowd.x; ++j) { float2 d = (p - Step[j].xy) / Step[j].z; d.y *= .8; float r = length(d) + (n - .5) * .5; low = max(low, Step[j].w * smoothstep(1.30, .75, r)); rim = max(rim, Step[j].w * exp(-(r - 1.55) * (r - 1.55) * 9)); }
     h = h * (1 - .72 * low) + rim * (1 - low) * cover * sqrt(side) * min(.24 * g, 1.7) * keep; return max(h, 0);
 }
 struct GOut { float4 Pos : SV_Position; float3 W : TEXCOORD0; float3 N : NORMAL; };
 GOut VSDrift(uint v : SV_VertexID)
 {
-    static const uint2 Q[6] = { uint2(0, 0), uint2(1, 0), uint2(0, 1), uint2(0, 1), uint2(1, 0), uint2(1, 1) }; uint c = v / 6; uint2 a = uint2(c % 260, c / 260) + Q[v % 6]; float2 y = Look.w > .5 ? float2(-Look.z, Crowd.y) : float2(Crowd.y - 5, FAR + 7); float2 p = float2(Wide.w + (a.x / 260.0 * 2 - 1) * Wide.x, lerp(y.x, y.y, a.y / 18.0)); float h = Drift(p); GOut o; o.W = float3(p, h); if (Look.w > .5 && a.y == 0) o.W.z = -6; float e = 1.6; o.N = normalize(float3((h - Drift(p + float2(e, 0))) * 1.9, (h - Drift(p + float2(0, e))) * 1.5, e)); o.Pos = Project(o.W); return o;
+    uint2 a = uint2(v % 261, v / 261); float2 y = Look.w > .5 ? float2(-Look.z, Crowd.y) : float2(Crowd.y - 5, FAR + 7); float2 p = float2(Wide.w + (a.x / 260.0 * 2 - 1) * Wide.x, lerp(y.x, y.y, a.y / 18.0)); float h = Drift(p); GOut o; o.W = float3(p, h); if (Look.w > .5 && a.y == 0) o.W.z = -6; float e = 1.6; o.N = normalize(float3((h - Drift(p + float2(e, 0))) * 1.9, (h - Drift(p + float2(0, e))) * 1.5, e)); o.Pos = Project(o.W); return o;
 }
 float4 PSDrift(GOut i) : SV_Target
 {
@@ -171,8 +181,8 @@ float4 PSDrift(GOut i) : SV_Target
 struct FOut { float4 Pos : SV_Position; float2 UV : TEXCOORD0; nointerpolation float4 A : TEXCOORD1; /* alpha, cell, size, softness */ };
 FOut VSFlake(uint v : SV_VertexID, uint n : SV_InstanceID)
 {
-    float id = n + (Look.w > .5 ? 7001 : 0); float h0 = Hash1(id), h1 = Hash1(id + .37), h2 = Hash1(id + .71), h3 = Hash1(id + 1.13), h4 = Hash1(id + 1.77); bool front = Look.w > .5; float big = pow(h0, front ? 2.0 : 2.6), k = Wide.y; float s = (front ? lerp(1.8, 9.5, big) : lerp(1.0, 5.4, big)) * k; float near0 = front && frac(h4 * 37.7) < .02 ? 1 : 0; if (near0 > 0) s = lerp(13, 24, h0) * k; float v_ = (30 + min(s / k, 14) * 15 + near0 * 90) * k * lerp(.72, 1.3, h1); float top = Wide.z - 20, span = Cam.y - top; float T = span / v_, ph = h2 * T, cyc = floor((Cam.w + ph) / T), age = Cam.w + ph - cyc * T, born = cyc * T - ph;
-    float r = Hash1(id + cyc * 17.3 + 5), gust = sin(Cam.w * .23) + .55 * sin(Cam.w * .61 + 1.7) + .3 * sin(Cam.w * 1.37 + .4), wind = (20 * gust + 12) * k * lerp(.55, 1.35, saturate(s / k / 9)); float x = (r * 1.16 - .08) * Size.x + (sin(age * (.7 + h3) + h1 * 6.3) * (6 + 14 * h4) + sin(age * 2.1 + h2 * 6.3 + s) * 3.5) * k + wind * (age / T - .5) * (1.4 - big * .6); float y = top + age * v_ + sin(age * 1.7 + h4 * 6) * 3 * k; bool on = born > Snow.y - 1.5 + 1.2 * h3 && born < Snow.z && n < Snow.x * F0.x;
+    float id = n + (Look.w > .5 ? 7001 : 0); float h0 = Hash1(id), h1 = Hash1(id + .37), h2 = Hash1(id + .71), h3 = Hash1(id + 1.13), h4 = Hash1(id + 1.77); bool front = Look.w > .5; float big = pow(h0, front ? 2.0 : 2.6), k = Wide.y; float s = (front ? lerp(1.8, 9.5, big) : lerp(1.0, 5.4, big)) * k; float near0 = front && frac(h4 * 37.7) < .02 ? 1 : 0; if (near0 > 0) s = lerp(13, 24, h0) * k; float v_ = (30 + min(s / k, 14) * 15 + near0 * 90) * k * lerp(.72, 1.3, h1); float top = Wide.z - 20, span = max(1, Cam.y - top); float T = span / v_, ph = h2 * T, cyc = floor((Cam.w + ph) / T), age = Cam.w + ph - cyc * T, born = cyc * T - ph;
+    float r = Hash1(id + cyc * 17.3 + 5), gust = sin(Cam.w * .23) + .55 * sin(Cam.w * .61 + 1.7) + .3 * sin(Cam.w * 1.37 + .4), wind = (20 * gust + 12) * k * lerp(.55, 1.35, saturate(s / k / 9)); float x = F0.z + (r * 1.16 - .08) * F0.w + (sin(age * (.7 + h3) + h1 * 6.3) * (6 + 14 * h4) + sin(age * 2.1 + h2 * 6.3 + s) * 3.5) * k + wind * (age / T - .5) * (1.4 - big * .6); float y = top + age * v_ + sin(age * 1.7 + h4 * 6) * 3 * k; bool on = born > Snow.y - 1.5 + 1.2 * h3 && born < Snow.z && n < Snow.x * F0.x;
     float2 q = float2(v & 1, v >> 1) * 2 - 1; float a = age * (.4 + 1.6 * h1) * (h2 > .5 ? 1 : -1) * (1 - .8 * near0) + h3 * 6, sq = lerp(1, .35 + .65 * abs(cos(age * (1 + h4) + h1 * 9)), .8 * (1 - near0)); float2 p = q * float2(1, sq) * s * .5 * 1.25; p = float2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)); FOut o; o.Pos = Clip(float2(x, y) + p, .0); if (!on) o.Pos = float4(2, 2, 2, 1); o.UV = q; float land = saturate((Cam.y - (Look.z * Look.x + Snow.w * .6) * Cam.z * (front ? h4 * .9 : 1) - y) / (10 * k)); float near_ = 1; if (F0.y > .5) { near_ = 0; [unroll] for (int i = 0; i < 8; ++i) if (Blob[i].z > 0 && Blob[i].w <= 0) near_ = max(near_, smoothstep(1, .5, length((float2(x, y) - Blob[i].xy) * float2(1, .87)) / Blob[i].z)); if (near_ < .01) o.Pos = float4(2, 2, 2, 1); } o.A = float4(near_ * land * saturate(age * 2.5) * lerp(.75, 1, h4), floor(h3 * 9), s / k, h2); if (near0 > 0) o.A.x *= .24; return o;
 }
 float4 PSFlake(FOut i) : SV_Target
@@ -262,7 +272,7 @@ struct QOut { float4 Pos : SV_Position; float2 UV : TEXCOORD0; };
 QOut VSFull(uint id : SV_VertexID) { QOut o; o.UV = float2((id << 1) & 2, id & 2); o.Pos = float4(o.UV * float2(2, -2) + float2(-1, 1), 0, 1); return o; }
 float4 PSVeil(QOut i) : SV_Target { float2 e = min(i.UV, 1 - i.UV) * Size.xy; float2 z = (i.UV - float2(.5, .42)) / float2(.52, .62); float a = saturate(1 - dot(z, z)) * smoothstep(0, .16 * Size.y, i.UV.y * Size.y); a = a * (2 - a) * SkyAt.w; a += (HashF(i.Pos.xy) - .5) / 200 * step(.01, a); return float4(float3(.004, .007, .020), 1) * a * .55; }
 Texture2DMS<float4> Many8 : register(t19);
-/// eight samples to one; the very bright ones count less, so that the edge of a lamp is as smooth as any other
+/// multiple samples to one; the very bright ones count less, so that the edge of a lamp is as smooth as any other
 float4 PSResolve(QOut i) : SV_Target { float4 c = 0; float s = 0; [loop] for (int k = 0; k < (int)Night.w; ++k) { float4 q = Many8.Load(int2(i.Pos.xy), k); float w = 1 / (1 + .22 * max(q.r, max(q.g, q.b))); c += q * w; s += w; } return c / s; }
 float4 PSBright(QOut i) : SV_Target { float4 c = 0; [unroll] for (int y = 0; y < 2; ++y) [unroll] for (int x = 0; x < 2; ++x) c += min(max(Src.Sample(Lin, i.UV + (float2(x, y) - .5) * Size.zw * 2), 0), 14); c /= 4; float l = max(c.r, max(c.g, c.b)); return float4(c.rgb * smoothstep(1.75, 3.0, l), 1); }
 float4 PSDown(QOut i) : SV_Target { float4 c = 0; [unroll] for (int y = 0; y < 2; ++y) [unroll] for (int x = 0; x < 2; ++x) c += Src.Sample(Lin, i.UV + (float2(x, y) - .5) * F0.xy); return c / 4; }
@@ -272,6 +282,6 @@ float4 PSFinal(QOut i) : SV_Target
 {
     float4 c = Src.Sample(Lin, i.UV); c.rgb = max(c.rgb, 0); float a = saturate(c.a); float m = max(c.r, max(c.g, c.b)), extra = max(0, m - 1.75 * a); /* fire has no body: what is brighter than its cover is light, and it covers as much as it shines */
     float ae = a + (1 - a) * pow(1 - exp(-extra * .95), 1 / 1.45); float3 rgb = ae > .003 ? pow(Curve(c.rgb / ae), 1 / 2.2) * ae : 0;
-    float3 g = Halo.Sample(Lin, i.UV).rgb * .20 + Halo2.Sample(Lin, i.UV).rgb * .17; float gm = max(g.r, max(g.g, g.b)); g *= pow(1 - exp(-gm), 1 / 1.7) / max(gm, 1e-4); rgb = rgb + g * (1 - rgb); float al = max(ae, max(rgb.r, max(rgb.g, rgb.b))); /* premultiplied: the light may not be brighter than its cover */
+    float3 g = F0.y > .5 ? Halo.Sample(Lin, i.UV).rgb * .20 + Halo2.Sample(Lin, i.UV).rgb * .17 : 0; float gm = max(g.r, max(g.g, g.b)); g *= pow(1 - exp(-gm), 1 / 1.7) / max(gm, 1e-4); rgb = rgb + g * (1 - rgb); float al = max(ae, max(rgb.r, max(rgb.g, rgb.b))); /* premultiplied: the light may not be brighter than its cover */
     float2 e = min(i.UV, 1 - i.UV) * Size.xy; float edge = smoothstep(0, 46 * Wide.y, e.x) * smoothstep(0, 60 * Wide.y, i.UV.y * Size.y) * smoothstep(0, 3, (1 - i.UV.y) * Size.y); return float4(rgb, al) * edge * F0.x;
 }

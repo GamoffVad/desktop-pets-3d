@@ -5,7 +5,7 @@ using Vortice.Direct3D11;
 using Vortice.DXGI;
 namespace Dvadtsatka;
 
-/// <summary>A picture with transparency that Windows lays over the desktop by itself: the mouse goes through it, nothing is read back from the video card.</summary>
+/// <summary>One click-through snow layer. Older drivers use a premultiplied BGRA bitmap instead of a DirectComposition swap chain.</summary>
 internal sealed unsafe class SnowSheet : IDisposable
 {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct WNDCLASSEX { public int Size; public uint Style; public nint Proc; public int A, B; public nint Instance, Icon, Cursor, Back; public string? Menu; public string Name; public nint Small; }
@@ -13,22 +13,111 @@ internal sealed unsafe class SnowSheet : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint DefWindowProc(nint w, uint m, nint a, nint b); [DllImport("user32.dll")] private static extern bool DestroyWindow(nint w); [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(nint w, uint key, byte alpha, uint flags); [DllImport("user32.dll")] private static extern bool ShowWindow(nint w, int c);
     [DllImport("dcomp.dll")] private static extern int DCompositionCreateDevice(nint dxgi, in Guid id, out nint device); private static readonly Guid Id = new("C37EA93A-E7AA-450D-B16F-9746CB0407F3"); private static int made;
     private static int Call(nint o, int slot) => ((delegate* unmanaged<nint, int>)(*(nint**)o)[slot])(o); private static int Call(nint o, int slot, nint a) => ((delegate* unmanaged<nint, nint, int>)(*(nint**)o)[slot])(o, a);
-    private readonly WndProc keep; private nint comp, target, visual; private readonly ID3D11Device device; private IDXGISwapChain1? chain; private ID3D11RenderTargetView? view; public nint Handle { get; } public int W { get; private set; } public int H { get; private set; }
+    private LayeredWindow? bitmap;
+    private readonly string title;
+    public bool UsesBitmap => bitmap != null;
+    public void Invalidate() => previous = null;
+    private (int X, int Y, int W, int H)? geometry;
+    private SnowRect? previous, current, dirty;
+    private readonly WndProc? keep; private nint comp, target, visual; private readonly ID3D11Device device; private IDXGISwapChain1? chain; private ID3D11RenderTargetView? view; public nint Handle { get; private set; } public int W { get; private set; } public int H { get; private set; }
     private static void Good(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
 
     public SnowSheet(ID3D11Device d, string title)
     {
-        device = d; keep = (w, m, a, b) => m == 0x0084 ? -1 : m == 0x0021 ? 3 : DefWindowProc(w, m, a, b); var c = new WNDCLASSEX { Size = Marshal.SizeOf<WNDCLASSEX>(), Proc = Marshal.GetFunctionPointerForDelegate(keep), Name = "DvadtsatkaSnow" + Interlocked.Increment(ref made) }; if (RegisterClassEx(ref c) == 0) throw new InvalidOperationException("снег: " + Marshal.GetLastWin32Error());
+        device = d; this.title = title;
+        if (GraphicsProfile.Compatible)
+        {
+            bitmap = new LayeredWindow(title, clickThrough: true);
+            Handle = bitmap.Handle;
+            return;
+        }
+        keep = (w, m, a, b) => m == 0x0084 ? -1 : m == 0x0021 ? 3 : DefWindowProc(w, m, a, b); var c = new WNDCLASSEX { Size = Marshal.SizeOf<WNDCLASSEX>(), Proc = Marshal.GetFunctionPointerForDelegate(keep), Name = "DvadtsatkaSnow" + Interlocked.Increment(ref made) }; if (RegisterClassEx(ref c) == 0) throw new InvalidOperationException("снег: " + Marshal.GetLastWin32Error());
         Handle = CreateWindowEx(0x00200000 | 0x00080000 | 0x20 | 0x08000000 | 0x80, c.Name, title, 0x80000000, 0, 0, 1, 1, 0, 0, 0, 0); if (Handle == 0) throw new InvalidOperationException("снег: " + Marshal.GetLastWin32Error()); SetLayeredWindowAttributes(Handle, 0, 255, 2);
         using var g = d.QueryInterface<IDXGIDevice>(); Good(DCompositionCreateDevice(g.NativePointer, Id, out comp)); nint t; Good(((delegate* unmanaged<nint, nint, int, nint*, int>)(*(nint**)comp)[6])(comp, Handle, 1, &t)); target = t; nint v; Good(((delegate* unmanaged<nint, nint*, int>)(*(nint**)comp)[7])(comp, &v)); visual = v; Good(Call(target, 3, visual));
     }
-    public ID3D11RenderTargetView Size(int w, int h)
+    private ID3D11RenderTargetView Size(int w, int h)
     {
         if (view is not null && w == W && h == H) return view; W = w; H = h; view?.Dispose(); view = null; if (chain is null) { using var g = device.QueryInterface<IDXGIDevice>(); using var a = g.GetAdapter(); using var f = a.GetParent<IDXGIFactory2>(); chain = f.CreateSwapChainForComposition(device, new SwapChainDescription1((uint)w, (uint)h, Format.B8G8R8A8_UNorm, false, Usage.RenderTargetOutput, 2, Scaling.Stretch, SwapEffect.FlipSequential, Vortice.DXGI.AlphaMode.Premultiplied, SwapChainFlags.None)); Good(Call(visual, 15, chain.NativePointer)); Good(Call(comp, 3)); }
         else chain.ResizeBuffers(2, (uint)w, (uint)h, Format.B8G8R8A8_UNorm, SwapChainFlags.None).CheckError(); using var b = chain.GetBuffer<ID3D11Texture2D>(0); return view = device.CreateRenderTargetView(b);
     }
-    public void Present() => chain!.Present(0, PresentFlags.None).CheckError(); public void Show(bool on) => ShowWindow(Handle, on ? 4 : 0);
-    public void Dispose() { view?.Dispose(); if (visual != 0) Call(visual, 15, 0); if (comp != 0) Call(comp, 3); chain?.Dispose(); foreach (nint x in new[] { visual, target, comp }) if (x != 0) Marshal.Release(x); visual = target = comp = 0; DestroyWindow(Handle); GC.KeepAlive(keep); }
+    public void Draw(FeastRenderer renderer, Air air, bool front, int w, int h)
+    {
+        if (bitmap == null) renderer.Render(air, front, Size(w, h));
+        else
+        {
+            bitmap.Resize(w, h);
+            current = air.Active;
+            // A full first frame initializes the DIB. Include the old extent
+            // thereafter, so a thrown pet cannot leave stale pixels behind.
+            dirty = W == w && H == h && current is { } now && previous is { } old ? old.Union(now).Clip(w, h) : null;
+            W = w; H = h;
+            renderer.QueuePixels(air, front, dirty);
+        }
+    }
+
+    public bool Read(FeastRenderer renderer, bool front, bool plain)
+    {
+        if (bitmap == null) return true;
+        renderer.ReadPixels(front, bitmap.Bits, bitmap.Stride, dirty);
+        var b = dirty ?? new SnowRect(0, 0, W, H);
+        return Healthy(bitmap.Bits + b.T * bitmap.Stride + b.L * 4, bitmap.Stride, b.Width, b.Height, plain);
+    }
+
+    // Sample the bitmap after the copy, not the driver's mapped GPU memory.
+    // Transparent pixels cannot contain colour. A sheet consisting almost
+    // entirely of strong green is invalid even with a decorated tree.
+    internal static bool Healthy(nint pixels, int stride, int w, int h, bool plain)
+    {
+        int visible = 0, saturated = 0, green = 0, invalid = 0;
+        for (int y = 2; y < h; y += 5)
+        {
+            byte* row = (byte*)pixels + y * stride;
+            for (int x = y / 5 % 5; x < w; x += 5)
+            {
+                byte* p = row + x * 4;
+                int b = p[0], g = p[1], r = p[2], a = p[3];
+                int high = Math.Max(b, Math.Max(g, r));
+                if (high > a + 1 && ++invalid >= 4) return false;
+                if (a < 18) continue;
+                visible++;
+                if (high - Math.Min(b, Math.Min(g, r)) > a * .55f) saturated++;
+                if (g > 3 * Math.Max(r, b) && g > a * .5f) green++;
+            }
+        }
+        return visible < 16 || (green * 4 < visible * 3 && (!plain || saturated * 2 < visible));
+    }
+
+    public void Present(int left, int top)
+    {
+        var rect = (left, top, W, H);
+        if (bitmap != null)
+        {
+            if (!bitmap.Present(left, top, geometry == rect ? dirty : null))
+                throw new InvalidOperationException("Windows не вывела слой снега.");
+            geometry = rect;
+            previous = current;
+            return;
+        }
+        if (geometry != rect && Native.SetWindowPos(Handle, 0, left, top, W, H, 0x0014 | 0x4000)) geometry = rect;
+        chain!.Present(0, PresentFlags.None).CheckError();
+    }
+    public void Show(bool on) => ShowWindow(Handle, on ? 4 : 0);
+    public void SwitchToBitmap()
+    {
+        if (bitmap != null) return;
+        var replacement = new LayeredWindow(title, clickThrough: true);
+        ReleaseComposition();
+        bitmap = replacement;
+        Handle = replacement.Handle;
+        geometry = null;
+        previous = current = dirty = null;
+    }
+    public void Dispose()
+    {
+        if (bitmap != null) { bitmap.Free(); bitmap.Destroy(); }
+        else ReleaseComposition();
+    }
+    private void ReleaseComposition() { view?.Dispose(); if (visual != 0) Call(visual, 15, 0); if (comp != 0) Call(comp, 3); chain?.Dispose(); foreach (nint x in new[] { visual, target, comp }) if (x != 0) Marshal.Release(x); visual = target = comp = 0; DestroyWindow(Handle); GC.KeepAlive(keep); }
 }
 
 /// <summary>Snow, the tree and the fire of the New Year story, on a thread of its own: one sheet behind the pets and one before them. Between the stories, in winter, it lets a little snow fall round the pets. When there is nothing to show it holds nothing.</summary>
@@ -37,23 +126,79 @@ internal sealed class SnowLayer : IDisposable
     [StructLayout(LayoutKind.Sequential)] private struct MSG { public nint W; public uint M; public nint A, B; public uint T; public int X, Y; } [DllImport("user32.dll")] private static extern bool PeekMessage(out MSG m, nint w, uint a, uint b, uint how); [DllImport("user32.dll")] private static extern nint DispatchMessage(ref MSG m); [DllImport("user32.dll")] private static extern nint GetWindow(nint w, uint c); [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetLong(nint w, int i);
     private readonly Company crew; private readonly Thread thread; private volatile bool stop; /// <summary>0 no snow between the stories, 1 a little, 2 much; and whether the pets are hidden.</summary>
     public volatile int Winter; public volatile bool Hidden; public Action<string, float, float>? Noise; internal double Ms, Fps; internal int Frames; internal string? Bad; internal string State = "idle"; public string? Stats;
-    public SnowLayer(Company c) { crew = c; thread = new(Loop) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Снег" }; thread.SetApartmentState(ApartmentState.STA); thread.Start(); }
+    public SnowLayer(Company c) { crew = c; crew.WinterReady = false; thread = new(Loop) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Снег" }; thread.SetApartmentState(ApartmentState.STA); thread.Start(); }
     public void Dispose() { stop = true; thread.Join(3000); }
 
     private readonly SnowPlay play0 = new(); private SnowHeap heap = new(); /* they outlive a pause: a snowman is still there afterwards */
-    private void Loop() { int fails = 0; while (!stop) { try { if (!Wanted()) { State = "idle"; Thread.Sleep(120); continue; } try { Run(); } finally { crew.Sheets = default; } fails = 0; } catch (Exception e) when (e is SharpGen.Runtime.SharpGenException or COMException or InvalidOperationException or DllNotFoundException or EntryPointNotFoundException or System.IO.IOException) { Bad = e.Message; Trace.WriteLine("снег: " + e); if (++fails > 3) { Company.Layer = false; return; } for (int i = 0; i < 15 && !stop; i++) Thread.Sleep(100); } } }
+    private void Loop()
+    {
+        int fails = 0;
+        while (!stop)
+        {
+            try
+            {
+                if (!Wanted()) { State = "idle"; Thread.Sleep(120); continue; }
+                try { Run(); }
+                finally { crew.WinterReady = false; crew.Sheets = default; }
+                fails = 0;
+            }
+            catch (Exception e) when (e is SharpGen.Runtime.SharpGenException or COMException or InvalidOperationException
+                or DllNotFoundException or EntryPointNotFoundException or System.IO.IOException)
+            {
+                Bad = e.Message;
+                Trace.WriteLine("снег: " + e);
+                if (++fails > 3) { Company.Layer = false; return; }
+                if (fails >= 2) GraphicsProfile.Software = true;
+                for (int i = 0; i < 15 && !stop; i++) Thread.Sleep(100);
+            }
+        }
+    }
     private bool Wanted() => !Hidden && (crew.Now is { Kind: Duo.Feast or Duo.Snow } || Winter > 0 && crew.Look().All.Count > 0);
 
     private void Run()
     {
-        var watch = Stopwatch.StartNew(); using var r = new FeastRenderer(); using var back = new SnowSheet(r.Device, "Снег за питомцами"); using var front = new SnowSheet(r.Device, "Снег перед питомцами"); var story = new Story(r) { Noise = (n, x, l) => Noise?.Invoke(n, x, l) }; var a = new Air(); using var grip = new SnowGrip(); var play_ = play0; play_.Noise = (n, x, l) => Noise?.Invoke(n, x, l); play_.Tell = crew.Snow; SnowBed bed = default; List<Seen> seen = [];  double wide = -9; grip.Down = p => { Sounds.Asked(); play_.Take(bed, p, clockNow()); }; grip.Up = () => play_.Let(bed, seen, clockNow()); double clockNow() => watch.Elapsed.TotalSeconds; var clock = watch; double last = 0, order = -1, empty = 0, born = clock.Elapsed.TotalSeconds, gone = -1, second = 0, spent = 0, tick = 1 / 60.0, wake = 0; int frames = 0, skip = 0; bool shown = false, away = false; Duet? play = null; (Seen R, Seen V, Seen C)? cast = null; int left = 0, top = 0, w = 0, h = 0; float scale = 1;
+        var watch = Stopwatch.StartNew(); using var r = new FeastRenderer(); using var back = new SnowSheet(r.Device, "Снег за питомцами"); using var front = new SnowSheet(r.Device, "Снег перед питомцами"); var story = new Story(r) { Noise = (n, x, l) => Noise?.Invoke(n, x, l) }; var a = new Air(); using var grip = new SnowGrip(); var play_ = play0; play_.Noise = (n, x, l) => Noise?.Invoke(n, x, l); play_.Tell = crew.Snow; SnowBed bed = default; List<Seen> seen = []; grip.Down = p => { Sounds.Asked(); play_.Take(bed, p, clockNow()); }; grip.Up = () => play_.Let(bed, seen, clockNow()); double clockNow() => watch.Elapsed.TotalSeconds; var clock = watch; double last = 0, order = -1, empty = 0, born = clock.Elapsed.TotalSeconds, gone = -1, second = 0, spent = 0, tick = 1 / 60.0, wake = 0; int frames = 0, skip = 0; bool shown = false, away = false; Duet? play = null; (Seen R, Seen V, Seen C)? cast = null; int left = 0, top = 0, w = 0, h = 0; float scale = 1;
+        crew.WinterReady = true;
+        int badFrames = 0, slowFrames = 0;
+        bool queued = false, plain = false;
+        void Publish()
+        {
+            // Complete both copies before showing either one, with their original
+            // geometry. This runs before the next change of scene or window size.
+            if (!back.Read(r, false, plain) || !front.Read(r, true, plain))
+            {
+                back.Invalidate(); front.Invalidate();
+                if (++badFrames < 3) return;
+                GraphicsProfile.Software = true;
+                throw new InvalidOperationException("Видеодрайвер вернул повреждённый слой снега.");
+            }
+            badFrames = 0;
+            back.Present(left, top); front.Present(left, top);
+            frames++; Frames++;
+            if (!shown)
+            {
+                shown = true; Between(); Tell();
+                back.Show(true); front.Show(true); Between();
+            }
+        }
         while (!stop)
         {
-            Native.WaitScreen(); while (PeekMessage(out var m, 0, 0, 0, 1)) DispatchMessage(ref m); double t = clock.Elapsed.TotalSeconds; tick += (Math.Clamp(t - wake, .003, .04) - tick) * .03; wake = t; var (d, all, now) = crew.Look(); if (d is not { Kind: Duo.Feast or Duo.Snow }) d = null; seen = all;
+            Native.WaitScreen();
+            while (PeekMessage(out var m, 0, 0, 0, 1)) DispatchMessage(ref m);
+            if (queued)
+            {
+                queued = false;
+                double start = clock.Elapsed.TotalMilliseconds;
+                if (!Hidden && !away) Publish();
+                spent += clock.Elapsed.TotalMilliseconds - start;
+            }
+            double t = clock.Elapsed.TotalSeconds; tick += (Math.Clamp(t - wake, .003, .04) - tick) * .03; wake = t; var (d, all, now) = crew.Look(); if (d is not { Kind: Duo.Feast or Duo.Snow }) d = null; seen = all;
             if (Hidden) { play_.Rest(); grip.Cover(play_, default, false); if (shown) { back.Show(false); front.Show(false); shown = false; Tell(); } if ((empty += t - last) > 4) return; last = t; Thread.Sleep(100); continue; }
             Seen? Who(string id) => all.FirstOrDefault(s => s.Id == id);
             if (d is { T0: not null } && d != play && Who("robot") is { } r0 && Who("navigator") is { } v0 && Who("rover") is { } c0) { play = d; story.Again(); gone = -1; cast = (r0, v0, c0); var ar = c0.Area; float q = c0.Px, mid = d.Meet + d.Side * (Story.HomeX - Story.NavX) / 2 * q; scale = (float)Native.Scale((int)d.Meet, (int)c0.At.Y); w = (int)Math.Min(ar.R - ar.L, Math.Max(2 * (Story.NavX + Story.HomeX + 170) / 2 * q + 60, 1100 * scale)); h = (int)(ar.B - ar.T); left = (int)Math.Clamp(mid - w / 2f, ar.L, ar.R - w); top = (int)ar.T; }
-            float rate = (float)(1 / tick); int every = Math.Max(1, (int)MathF.Round(rate / (play is not null || play_.Busy ? 120 : 60))); if (Ms > 9 && every < 2 && rate > 70) every = 2; if (++skip < every) continue; skip = 0; double dt = t - last; last = t;
+            float rate = (float)(1 / tick);
+            int goal = back.UsesBitmap ? 60 : play is not null || play_.Busy ? 120 : 60;
+            int every = Math.Max(1, (int)MathF.Round(rate / goal)); if (Ms > 9 && every < 2 && rate > 70) every = 2; if (++skip < every) continue; skip = 0; double dt = t - last; last = t;
             if (t - order > .25) { order = t; bool full = back.Handle != 0 && Native.FullScreen(front.Handle); if (full != away) { away = full; if (full) { play_.Rest(); grip.Cover(play_, default, false); } back.Show(!away && shown); front.Show(!away && shown); } Tell(); } if (away) { Thread.Sleep(150); if (play is not null && d is null) play = null; continue; }
             if (play is not null)
             {
@@ -61,16 +206,50 @@ internal sealed class SnowLayer : IDisposable
             }
             else if (Winter > 0 && all.Count > 0 && d is null)
             {   // a little snow round the pets only
-                State = "snow"; var ar = all[0].Area; var near = all.Where(s => s.Area == ar).Take(8).ToArray(); scale = (float)Native.Scale((int)near[0].At.X, (int)near[0].At.Y); float l = float.MaxValue, rt = float.MinValue, tp = float.MaxValue; foreach (var s in near) { float rad = Radius(s); l = Math.Min(l, s.At.X - rad); rt = Math.Max(rt, s.At.X + rad); tp = Math.Min(tp, s.At.Y - rad * 1.15f); } bed = heap.Step(near, ar, t, play_.Held is not null); l = Math.Min(l, bed.X - bed.Half * bed.Q); rt = Math.Max(rt, bed.X + bed.Half * bed.Q); foreach (var b in play_.Balls) { l = Math.Min(l, b.P.X - b.R * bed.Q - 30); rt = Math.Max(rt, b.P.X + b.R * bed.Q + 30); } if (play_.Busy) wide = t; if (t - wide < 4) { l = ar.L; rt = ar.R; tp = ar.T; }
-                const int grid = 160; int nl = (int)Math.Max(ar.L, MathF.Floor(l / grid) * grid), nr = (int)Math.Min(ar.R, MathF.Ceiling(rt / grid) * grid), nt = (int)Math.Max(ar.T, MathF.Floor(tp / grid) * grid), nb = (int)ar.B; if (nl < left || nr > left + w || nt < top || nb != top + h || nr - nl < w - 3 * grid || nt > top + 3 * grid && t - wide > 4) { left = nl; top = nt; w = Math.Max(64, nr - nl); h = Math.Max(64, nb - nt); }
-                a.Clear(); a.Time = (float)(t - born); a.X = bed.X - left; a.Y = bed.Y - top; a.Q = bed.Q; a.Middle = 0; a.Half = bed.Half; a.Scale = scale; a.Fall = Winter == 1 ? .55f : 1.5f; a.FallFrom = 0; a.FallTo = 1e6f; a.Drift = bed.High; a.Fade = 1; a.Round = true; foreach (var s in near) a.Feet.Add(new(s.At.X - left, s.At.Y - top, Radius(s), 0)); foreach (var s in near) a.Tread(s, s.At.X - left); empty = 0; if (a.Feet.Count > 7) a.Feet.RemoveRange(7, a.Feet.Count - 7); Play(new(Native.Cursor.X, Native.Cursor.Y), near, now, t, false);
+                State = "snow";
+                var ar = all[0].Area;
+                var near = all.Where(s => s.Area == ar).Take(8).ToArray();
+                // Both transparent windows stay anchored to the desktop.
+                // Moving and resizing the swap chains together used to stretch
+                // the old heap for one refresh at each 160-pixel boundary.
+                left = (int)ar.L; top = (int)ar.T;
+                w = Math.Max(1, (int)ar.R - left); h = Math.Max(1, (int)ar.B - top);
+                scale = (float)Native.Scale(left + w / 2, top + h / 2);
+                bed = heap.Step(near, ar, t, play_.Held is not null);
+                a.DesktopSnow(bed, near, play_, scale, (float)(t - born), Winter > 1);
+                empty = 0;
+                Play(new(Native.Cursor.X, Native.Cursor.Y), near, now, t, false);
             }
             else { a.Clear(); if (d is null && Winter == 0) play_.Clear(); else play_.Rest(); grip.Cover(play_, default, false); if (shown) { back.Show(false); front.Show(false); shown = false; Tell(); } State = "waiting"; if (d is null && (empty += dt) > 5) return; Thread.Sleep(30); continue; }
-            double t0 = clock.Elapsed.TotalMilliseconds; r.Resize(w, h); r.Render(a, false, back.Size(w, h)); r.Render(a, true, front.Size(w, h)); r.Device.ImmediateContext.Flush(); Native.SetWindowPos(back.Handle, 0, left, top, w, h, 0x0014 | 0x4000); Native.SetWindowPos(front.Handle, 0, left, top, w, h, 0x0014 | 0x4000); back.Present(); front.Present(); a.Round = false; frames++; Frames++; spent += clock.Elapsed.TotalMilliseconds - t0;
-            if (!shown) { shown = true; Between(); Tell(); back.Show(true); front.Show(true); Between(); } else if (t - order < .001) Between(); if (t - second > 1) { Fps = frames / (t - second); Ms = spent / Math.Max(1, frames); second = t; frames = 0; spent = 0; if (Stats is not null) System.IO.File.AppendAllText(Stats, $"{State} {Fps:0} fps, {Ms:0.0} ms, {w}x{h}, sound {(Sounds.Playing ? "plays" : "-")} {Sounds.Bad} {Bad}\n"); }
+            double t0 = clock.Elapsed.TotalMilliseconds;
+            r.Resize(w, h, desktop: a.Round);
+            back.Draw(r, a, false, w, h);
+            front.Draw(r, a, true, w, h);
+            r.Device.ImmediateContext.Flush();
+            plain = !a.Tree && a.Sky == default && a.Things.Count == 0 && a.Shots.Count == 0 && a.Spots.Count == 0;
+            // Leave a refresh for the GPU to finish, just like Pet.DrawLoop.
+            // There is no blocking readback on DirectComposition.
+            if (back.UsesBitmap) queued = true;
+            else Publish();
+            double drawTime = clock.Elapsed.TotalMilliseconds - t0;
+            spent += drawTime;
+            if (!back.UsesBitmap)
+            {
+                // A composition queue can stall, especially on older or hybrid
+                // adapters. Only persistent stalls warrant changing the output.
+                slowFrames = drawTime > 30 ? slowFrames + 1 : Math.Max(0, slowFrames - 1);
+                if (slowFrames >= 6)
+                {
+                    r.Device.ImmediateContext.ClearState();
+                    back.SwitchToBitmap(); front.SwitchToBitmap();
+                    r.Simple = true;
+                    shown = false; Tell();
+                }
+            }
+            if (shown && t - order < .001) Between();
+            if (t - second > 1) { Fps = frames / (t - second); Ms = spent / Math.Max(1, frames); second = t; frames = 0; spent = 0; if (Stats is not null) System.IO.File.AppendAllText(Stats, $"{State} {Fps:0} fps, {Ms:0.0} ms, {w}x{h}, sound {(Sounds.Playing ? "plays" : "-")} {Sounds.Bad} {Bad}\n"); }
         }
         void Play(Vector2 mouse, IReadOnlyList<Seen> pets, double now, double t, bool calm) { play_.Step(bed, mouse, pets, t, now, calm); play_.Fill(a, new(left, top), pets, t, now); grip.Cover(play_, bed, shown && !away); }
-        static float Radius(Seen s) => Math.Max(s.Wide, 40) * s.Px * 3.1f;
         void Tell() => crew.Sheets = shown && !away ? (front.Handle, back.Handle, grip.Handle) : default;
         void Between()
         {   // the pets lie between the two sheets, wherever they are among the other windows

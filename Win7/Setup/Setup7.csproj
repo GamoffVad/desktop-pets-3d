@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net35</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Ustanovshchik</RootNamespace>
+    <AssemblyName>Ustanovshchik</AssemblyName>
+    <AssemblyTitle>Установка питомцев</AssemblyTitle>
+    <Product>Двадцатка, Навигатор и Ровер</Product>
+    <Version>1.6.6</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>../../Ustanovshchik/Assets/icon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="WindowsBase;PresentationCore;PresentationFramework;UIAutomationProvider;UIAutomationTypes;UIAutomationClient" />
+    <EmbeddedResource Include="../../Ustanovshchik/Assets/*.jpg;../../Ustanovshchik/Assets/*.png" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="PrepareSharedSources" BeforeTargets="CoreCompile">
+    <Exec Command="python &quot;$(MSBuildProjectDirectory)/../prepare.py&quot; Setup &quot;$(IntermediateOutputPath)shared&quot;" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)shared/*.cs" />
+    </ItemGroup>
+  </Target>
+</Project>

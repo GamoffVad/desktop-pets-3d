@@ -30,6 +30,7 @@ internal static class Native
     internal static bool FromKeyboard(nint input) { uint size = (uint)Marshal.SizeOf<RAWINPUTHEADER>(); return GetRawInputData(input, 0x10000005, out var h, ref size, size) != uint.MaxValue && h.Type == 1 && h.Device != 0; }
     [DllImport("dwmapi.dll")] private static extern int DwmFlush();
     [DllImport("winmm.dll")] internal static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] internal static extern uint timeEndPeriod(uint ms);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint w);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint w);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint w, int a, out RECT r, int size);
@@ -58,9 +59,36 @@ internal static class Native
     internal static POINT Cursor => GetCursorPos(out var p) ? p : default;
     /// <summary>Not in Alt+Tab, never takes the keyboard from the program the person works in.</summary>
     internal static void MakeCompanion(nint w) => SetWindowLongPtr(w, -20, GetWindowLongPtr(w, -20) | 0x08000000 | 0x80);
+    internal static bool ResetLayer(nint w)
+    {
+        const int Layered = 0x00080000;
+        nint style = GetWindowLongPtr(w, -20);
+        if (style == 0) return false;
+        if ((style & Layered) != 0) SetWindowLongPtr(w, -20, style & ~Layered);
+        // Keep no-activate, click-through and the window's current z-band.
+        SetWindowLongPtr(w, -20, GetWindowLongPtr(w, -20) | Layered);
+        return (GetWindowLongPtr(w, -20) & Layered) != 0;
+    }
     [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(nint m, int kind, out uint x, out uint y);
     /// <summary>How much larger things are drawn on the screen at this point: 1, 1.25, 1.5...</summary>
-    internal static double Scale(int x, int y) => GetDpiForMonitor(MonitorFromPoint(new POINT { X = x, Y = y }, 2), 0, out uint d, out _) == 0 && d > 0 ? d / 96.0 : 1;
+    internal static double Scale(int x, int y)
+    {
+        if (OperatingSystem.IsWindowsVersionAtLeast(6, 3) &&
+            GetDpiForMonitor(MonitorFromPoint(new POINT { X = x, Y = y }, 2), 0, out uint d, out _) == 0 && d > 0)
+            return d / 96.0;
+        return DesktopScale.Value;
+    }
+    // Windows 8.0 uses a single DPI for the whole desktop.
+    [DllImport("user32.dll")] private static extern nint GetDC(nint window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
+    [DllImport("gdi32.dll")] private static extern int GetDeviceCaps(nint dc, int index);
+    private static readonly Lazy<double> DesktopScale = new(() =>
+    {
+        nint dc = GetDC(0);
+        if (dc == 0) return 1;
+        try { int dpi = GetDeviceCaps(dc, 88); return dpi > 0 ? dpi / 96.0 : 1; }
+        finally { ReleaseDC(0, dc); }
+    });
     internal static RECT WorkArea(int x, int y) { var i = new MONITORINFO { Size = Marshal.SizeOf<MONITORINFO>() }; GetMonitorInfo(MonitorFromPoint(new POINT { X = x, Y = y }, 2), ref i); return i.Work; }
 
     /// <summary>A game or a film covers the whole screen where the pet lives.</summary>
@@ -68,6 +96,8 @@ internal static class Native
     {
         if (SHQueryUserNotificationState(out int s) == 0 && s is 3 or 4 && !NavBrain.Parade) return true; // exclusive Direct3D or presentation
         nint f = GetForegroundWindow(); if (f == 0 || f == GetShellWindow() || f == pet) return false;
+        GetWindowThreadProcessId(f, out uint pid);
+        if (pid == Environment.ProcessId) return false; // our own desktop-sized snow and grip windows
         var name = new char[64]; int n = GetClassName(f, name, 64); if (new string(name, 0, n) is "WorkerW" or "Progman") return false;
         nint m = MonitorFromWindow(f, 2); if (m != MonitorFromWindow(pet, 2)) return false;
         var i = new MONITORINFO { Size = Marshal.SizeOf<MONITORINFO>() }; if (!GetMonitorInfo(m, ref i) || !GetWindowRect(f, out var r)) return false;
@@ -86,6 +116,20 @@ internal sealed unsafe class LayeredWindow
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern nint CreateWindowEx(uint ex, string cls, string name, uint style, int x, int y, int w, int h, nint parent, nint menu, nint inst, nint p);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint DefWindowProc(nint w, uint m, nint a, nint b);
     [DllImport("user32.dll")] private static extern bool UpdateLayeredWindow(nint w, nint dst, ref Native.POINT at, ref SIZE size, nint src, ref Native.POINT from, uint key, ref uint blend, uint flags);
+    [StructLayout(LayoutKind.Sequential)] private struct LayerInfo
+    {
+        public uint Size;
+        public nint Dest;
+        public Native.POINT* At;
+        public SIZE* Extent;
+        public nint Source;
+        public Native.POINT* From;
+        public uint Key;
+        public uint* Blend;
+        public uint Flags;
+        public Native.RECT* Dirty;
+    }
+    [DllImport("user32.dll")] private static extern bool UpdateLayeredWindowIndirect(nint w, ref LayerInfo info);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint w, int c);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint w);
     [DllImport("user32.dll")] private static extern nint LoadCursor(nint i, nint n);
@@ -99,22 +143,62 @@ internal sealed unsafe class LayeredWindow
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint o);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint o);
     private static int made; private readonly WndProc keep; private readonly nint dc; private nint dib, old; private int w, h;
-    public nint Handle { get; } public nint Bits { get; private set; } public int Stride => w * 4;
+    private int capacityW, capacityH;
+    private bool renew;
+    public nint Handle { get; } public nint Bits { get; private set; } public int Stride => capacityW * 4;
     /// <summary>Message handler: returns true when the message is dealt with.</summary>
     public Func<uint, nint, nint, bool>? On;
 
-    public LayeredWindow(string title)
+    public LayeredWindow(string title, bool clickThrough = false)
     {
-        keep = (hw, m, a, b) => On?.Invoke(m, a, b) == true ? 0 : DefWindowProc(hw, m, a, b);
+        keep = (hw, m, a, b) => clickThrough && m == 0x0084 ? -1 : On?.Invoke(m, a, b) == true ? 0 : DefWindowProc(hw, m, a, b);
         var c = new WNDCLASSEX { Size = Marshal.SizeOf<WNDCLASSEX>(), Style = 8, Proc = Marshal.GetFunctionPointerForDelegate(keep), Name = "DvadtsatkaPet" + Interlocked.Increment(ref made), Cursor = LoadCursor(0, 32649) }; /* every window has a class of its own: with a shared one the clicks on one pet would go to another */ if (RegisterClassEx(ref c) == 0) throw new InvalidOperationException("Окно питомца не создано: " + Marshal.GetLastWin32Error());
-        Handle = CreateWindowEx(0x00080000 | 0x08000000 | 0x80 | 8, c.Name, title, 0x80000000, 0, 0, 1, 1, 0, 0, 0, 0); if (Handle == 0) throw new InvalidOperationException("Окно питомца не создано: " + Marshal.GetLastWin32Error()); dc = CreateCompatibleDC(0);
+        Handle = CreateWindowEx(0x00080000 | 0x08000000 | 0x80 | (clickThrough ? 0x20u : 8u), c.Name, title, 0x80000000, 0, 0, 1, 1, 0, 0, 0, 0); if (Handle == 0) throw new InvalidOperationException("Окно питомца не создано: " + Marshal.GetLastWin32Error()); dc = CreateCompatibleDC(0);
+        if (dc == 0) { DestroyWindow(Handle); throw new InvalidOperationException("Не удалось создать поверхность окна."); }
+    }
+    public bool TryResize(int width, int height, bool reuse = false)
+    {
+        if (width <= 0 || height <= 0) return false;
+        // The size slider can produce a new size every frame. Reuse the top left
+        // part of the existing bitmap when shrinking, including its original pitch.
+        if (!renew && (reuse ? width <= capacityW && height <= capacityH : width == capacityW && height == capacityH))
+        {
+            w = width; h = height;
+            return true;
+        }
+        var i = new BITMAPINFO { Size = 40, W = width, H = -height, Planes = 1, Bits = 32 };
+        nint next = CreateDIBSection(dc, ref i, 0, out nint bits, 0, 0);
+        if (next == 0) return false;
+        nint previous = bits == 0 ? 0 : SelectObject(dc, next);
+        if (previous == 0 || previous == -1) { DeleteObject(next); return false; }
+        // Keep the old selection and its pixels intact if the replacement failed.
+        if (dib == 0) old = previous;
+        else DeleteObject(dib);
+        dib = next; Bits = bits; w = capacityW = width; h = capacityH = height; renew = false;
+        return true;
     }
     public void Resize(int width, int height)
     {
-        if (w == width && h == height) return; w = width; h = height; if (dib != 0) { SelectObject(dc, old); DeleteObject(dib); }
-        var i = new BITMAPINFO { Size = 40, W = w, H = -h, Planes = 1, Bits = 32 }; dib = CreateDIBSection(dc, ref i, 0, out nint bits, 0, 0); Bits = bits; old = SelectObject(dc, dib);
+        if (!TryResize(width, height)) throw new InvalidOperationException($"Не удалось создать изображение {width}×{height}.");
     }
-    public void Present(int x, int y) { var at = new Native.POINT { X = x, Y = y }; var size = new SIZE { X = w, Y = h }; var zero = new Native.POINT(); uint blend = 0x01FF0000; UpdateLayeredWindow(Handle, 0, ref at, ref size, dc, ref zero, 0, ref blend, 2); }
+    public bool Present(int x, int y, SnowRect? dirty = null)
+    {
+        var at = new Native.POINT { X = x, Y = y };
+        var size = new SIZE { X = w, Y = h }; var zero = new Native.POINT(); uint blend = 0x01FF0000;
+        if (dirty is { } b)
+        {
+            var rect = new Native.RECT { L = b.L, T = b.T, R = b.R, B = b.B };
+            var info = new LayerInfo { Size = (uint)sizeof(LayerInfo), At = &at, Extent = &size,
+                Source = dc, From = &zero, Blend = &blend, Flags = 2, Dirty = &rect };
+            if (UpdateLayeredWindowIndirect(Handle, ref info)) { renew = false; return true; }
+        }
+        renew = !UpdateLayeredWindow(Handle, 0, ref at, ref size, dc, ref zero, 0, ref blend, 2);
+        // Reallocating the DIB cannot repair a window that no longer accepts
+        // per-pixel alpha. Restore that mode and retry the exact same frame.
+        if (renew && Native.ResetLayer(Handle))
+            renew = !UpdateLayeredWindow(Handle, 0, ref at, ref size, dc, ref zero, 0, ref blend, 2);
+        return !renew;
+    }
     public void Show(bool on) => ShowWindowAsync(Handle, on ? 4 : 0);
     public void Free() { if (dib != 0) { SelectObject(dc, old); DeleteObject(dib); } DeleteDC(dc); }
     public void Destroy() => DestroyWindow(Handle);

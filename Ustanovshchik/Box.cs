@@ -3,72 +3,177 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 namespace Ustanovshchik;
 
-/// <summary>One file of the program as the list in the box names it.</summary>
-internal sealed class Piece { public string Path = "", Hash = ""; public long Size; }
+internal sealed class Piece
+{
+    public string Path = "", Hash = "";
+    public long Offset, Size;
+}
 
-/// <summary>
-/// The pets travel at the end of this very exe: [the installer][a zip][32 bytes: where the zip begins, how long it is, a mark].
-/// Without the zip the same exe is the uninstaller.
-/// </summary>
+/// <summary>Installer stub, raw files, UTF-8 catalogue, its SHA-256, two offsets and a 16-byte mark.
+/// No DeflateStream is involved, including when reading the catalogue on older Windows.</summary>
 internal sealed class Box : IDisposable
 {
-    private const string Mark = "DVADTSATKA-BOX-1", List = "files.txt"; private readonly Stream file; private readonly ZipArchive zip; public readonly string Version; public readonly List<Piece> Pieces = new(); public long Size => Pieces.Sum(p => p.Size);
+    private const string Mark = "DVADTSATKA-BOX-2";
+    private const int Footer = 32, Digest = 32, BufferSize = 128 * 1024;
+    private readonly Stream file;
+    private readonly byte[] buffer = new byte[BufferSize];
+    public readonly string Version;
+    public readonly List<Piece> Pieces = new();
+    public long Size => Pieces.Sum(p => p.Size);
     public static string Self => Process.GetCurrentProcess().MainModule!.FileName;
+    private static string Hex(byte[] b) => BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
+    private static Trouble Damaged(string name) => new Trouble($"Не удалось проверить файл «{name}». Скопируйте установщик заново на локальный диск и проверьте его контрольную сумму.");
 
-    private static bool Find(Stream f, out long start, out long length)
+    private static bool Find(Stream f, out long start, out long catalogue)
     {
-        start = f.Length; length = 0; if (f.Length < 64) return false; f.Position = f.Length - 32; var r = new BinaryReader(f, Encoding.ASCII); long s = r.ReadInt64(), n = r.ReadInt64(); if (Encoding.ASCII.GetString(r.ReadBytes(16)) != Mark || s <= 0 || n <= 0 || s + n + 32 != f.Length) return false; start = s; length = n; return true;
+        start = f.Length;
+        catalogue = 0;
+        if (f.Length < Footer) return false;
+        f.Position = f.Length - Footer;
+        using var r = new BinaryReader(f, Encoding.ASCII, true);
+        long s = r.ReadInt64(), c = r.ReadInt64();
+        if (Encoding.ASCII.GetString(r.ReadBytes(16)) != Mark) return false;
+        if (s <= 0 || c < s || c >= f.Length - Footer - Digest) throw Damaged("каталог");
+        start = s;
+        catalogue = c;
+        return true;
     }
-    public static Box? Open()
+
+    public static Box? Open(bool testLegacy = false, string? package = null)
     {
-        var f = new FileStream(Self, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16); if (!Find(f, out long s, out long n)) { f.Dispose(); return null; } return new Box(f, s, n);
+        var f = new FileStream(package ?? Self, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, BufferSize);
+        try
+        {
+            if (!Find(f, out long start, out long catalogue))
+            {
+                if (package != null) throw Damaged("каталог");
+                f.Dispose(); return null;
+            }
+            return new Box(f, start, catalogue, testLegacy || Environment.OSVersion.Version < new Version(10, 0, 17134));
+        }
+        catch { f.Dispose(); throw; }
     }
-    private Box(Stream f, long start, long length)
+
+    private Box(Stream f, long start, long catalogue, bool legacy)
     {
-        file = f; zip = new ZipArchive(new Part(f, start, length), ZipArchiveMode.Read); using var r = new StreamReader((zip.GetEntry(List) ?? throw new InvalidDataException("В установщике нет списка файлов.")).Open(), Encoding.UTF8); Version = r.ReadLine() ?? "";
-        while (r.ReadLine() is { } line) { var w = line.Split(new[] { ' ' }, 3); Pieces.Add(new() { Hash = w[0], Size = long.Parse(w[1], CultureInfo.InvariantCulture), Path = w[2] }); }
+        file = f;
+        f.Position = catalogue;
+        long length = f.Length - Footer - Digest - catalogue;
+        if (length > 16 * 1024 * 1024) throw Damaged("каталог");
+        using var r = new BinaryReader(f, Encoding.UTF8, true);
+        byte[] data = r.ReadBytes((int)length);
+        using var hash = new SHA256Cng();
+        if (!hash.ComputeHash(data).SequenceEqual(r.ReadBytes(Digest))) throw Damaged("каталог");
+
+        using var list = new StringReader(Encoding.UTF8.GetString(data));
+        Version = list.ReadLine() ?? throw Damaged("версия");
+#if NET35
+        string target = "win7";
+#else
+        string target = legacy ? "win8" : "modern";
+#endif
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (list.ReadLine() is { } line)
+        {
+            string[] w = line.Split(new[] { ' ' }, 5);
+            if (w.Length != 5) throw Damaged("каталог");
+            if (w[0] != target && w[0] != "all") continue;
+            string name = w[4];
+            if (name.IndexOfAny(new[] { ':', '\\' }) >= 0 || name.Split('/').Any(s => s == "" || s == "." || s == "..") ||
+                !names.Add(name) || !long.TryParse(w[2], NumberStyles.None, CultureInfo.InvariantCulture, out long offset) ||
+                !long.TryParse(w[3], NumberStyles.None, CultureInfo.InvariantCulture, out long size) ||
+                offset < start || offset > catalogue || size > catalogue - offset) throw Damaged("каталог");
+            Pieces.Add(new Piece { Path = name, Hash = w[1], Offset = offset, Size = size });
+        }
+        if (!names.Contains(Job.Exe) || !names.Contains("Dvadtsatka.dll")) throw Damaged("каталог");
     }
-    /// <summary>Unpacks one file and makes sure that it is what was packed.</summary>
+
+    /// <summary>Check each file while staging it. A bad copy cannot replace the installed version.</summary>
     public void Unpack(Piece p, string to, Action<int> read)
     {
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to)!); using var hash = new SHA256Cng(); using (var from = zip.GetEntry(p.Path)!.Open()) using (var f = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 17)) { f.SetLength(p.Size); var b = new byte[1 << 17]; int n; while ((n = from.Read(b, 0, b.Length)) > 0) { hash.TransformBlock(b, 0, n, null, 0); f.Write(b, 0, n); read(n); } hash.TransformFinalBlock(b, 0, 0); }
-        if (Hex(hash.Hash) != p.Hash) throw new InvalidDataException("Файл установщика повреждён. Скачайте или скопируйте его заново.");
-    }
-    public void Dispose() { zip.Dispose(); file.Dispose(); }
-    private static string Hex(byte[] b) => BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
-
-    /// <summary>The exe without the pets, for removing them later.</summary>
-    public static void CopySelf(string to) { using var f = new FileStream(Self, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); Find(f, out long n, out _); f.Position = 0; using var o = File.Create(to); Copy(f, o, n); }
-    private static void Copy(Stream a, Stream b, long n) { var t = new byte[1 << 16]; int k; while (n > 0 && (k = a.Read(t, 0, (int)Math.Min(t.Length, n))) > 0) { b.Write(t, 0, k); n -= k; } }
-
-    /// <summary>For the author, "--pack folder out.exe": puts a published program into a copy of this exe.</summary>
-    public static void Pack(string folder, string result)
-    {
-        folder = System.IO.Path.GetFullPath(folder).TrimEnd('\\') + "\\"; CopySelf(result); using var o = new FileStream(result, FileMode.Open, FileAccess.ReadWrite); long start = o.Length; o.Position = start; var list = new StringBuilder(FileVersionInfo.GetVersionInfo(folder + Job.Exe).ProductVersion + "\n");
-        using (var z = new ZipArchive(new Part(o, start, long.MaxValue / 2), ZipArchiveMode.Create, true))
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        using var hash = new SHA256Cng();
+        using var output = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize);
+        file.Position = p.Offset;
+        long left = p.Size;
+        while (left > 0)
         {
-            foreach (var f in Directory.GetFiles(folder, "*", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.Ordinal))
-            {
-                string name = f.Substring(folder.Length).Replace('\\', '/'); var body = File.ReadAllBytes(f); using (var hash = new SHA256Cng()) list.Append(Hex(hash.ComputeHash(body))).Append(' ').Append(body.Length).Append(' ').Append(name).Append('\n'); using var e = z.CreateEntry(name, CompressionLevel.Optimal).Open(); e.Write(body, 0, body.Length);
-            }
-            using var l = z.CreateEntry(List, CompressionLevel.Optimal).Open(); var t = Encoding.UTF8.GetBytes(list.ToString()); l.Write(t, 0, t.Length);
+            int n = file.Read(buffer, 0, (int)Math.Min(left, buffer.Length));
+            if (n == 0) throw Damaged(p.Path);
+            hash.TransformBlock(buffer, 0, n, buffer, 0);
+            output.Write(buffer, 0, n);
+            read(n);
+            left -= n;
         }
-        long length = o.Length - start; o.Position = o.Length; var w = new BinaryWriter(o, Encoding.ASCII); w.Write(start); w.Write(length); w.Write(Encoding.ASCII.GetBytes(Mark)); w.Flush();
+        hash.TransformFinalBlock(buffer, 0, 0);
+        if (Hex(hash.Hash) != p.Hash) throw Damaged(p.Path);
     }
 
-    /// <summary>A stretch of a file that looks like a file of its own.</summary>
-    private sealed class Part : Stream
+    public void Dispose() => file.Dispose();
+
+    /// <summary>Copy only the installer stub for the uninstaller.</summary>
+    public static void CopySelf(string to)
     {
-        private readonly Stream f; private readonly long start, max; private long at; public Part(Stream f, long start, long max) { this.f = f; this.start = start; this.max = max; }
-        public override bool CanRead => true; public override bool CanSeek => true; public override bool CanWrite => f.CanWrite; public override long Length => Math.Min(max, f.Length - start); public override long Position { get => at; set => at = value; } public override void Flush() => f.Flush(); public override void SetLength(long v) => f.SetLength(start + v);
-        public override long Seek(long o, SeekOrigin from) => at = from switch { SeekOrigin.Begin => o, SeekOrigin.Current => at + o, _ => Length + o };
-        public override int Read(byte[] b, int o, int n) { n = (int)Math.Min(n, Length - at); if (n <= 0) return 0; f.Position = start + at; n = f.Read(b, o, n); at += n; return n; }
-        public override void Write(byte[] b, int o, int n) { f.Position = start + at; f.Write(b, o, n); at += n; }
+        using var f = new FileStream(Self, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        Find(f, out long left, out _);
+        f.Position = 0;
+        using var output = File.Create(to);
+        var buffer = new byte[BufferSize];
+        while (left > 0)
+        {
+            int n = f.Read(buffer, 0, (int)Math.Min(left, buffer.Length));
+            if (n == 0) throw Damaged("установщик");
+            output.Write(buffer, 0, n);
+            left -= n;
+        }
+    }
+
+    public static void Pack(string folder, string result, string? legacy, string? win7 = null, string? bootstrap = null)
+    {
+        if ((win7 == null) != (bootstrap == null) || (win7 != null && legacy == null))
+            throw new InvalidDataException("Для общей сборки нужны все три варианта и программа запуска.");
+        if (bootstrap == null) CopySelf(result);
+        else File.Copy(bootstrap, result);
+        using var output = new FileStream(result, FileMode.Append, FileAccess.Write, FileShare.None, BufferSize);
+        long start = output.Position;
+        string version = FileVersionInfo.GetVersionInfo(Path.Combine(folder, Job.Exe)).ProductVersion;
+        var list = new StringBuilder(version + "\n");
+        var offsets = new Dictionary<string, long>();
+        using var hash = new SHA256Cng();
+        void Add(string root, string target)
+        {
+            root = Path.GetFullPath(root).TrimEnd('\\') + "\\";
+            if (FileVersionInfo.GetVersionInfo(root + Job.Exe).ProductVersion != version)
+                throw new InvalidDataException("Версии сборок питомцев не совпадают.");
+            foreach (var f in Directory.GetFiles(root, "*", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.Ordinal))
+            {
+                string name = f.Substring(root.Length).Replace('\\', '/');
+                byte[] body = File.ReadAllBytes(f);
+                string digest = Hex(hash.ComputeHash(body));
+                // The two runtimes share assets. Write identical bytes only once.
+                if (!offsets.TryGetValue(digest, out long offset))
+                {
+                    offsets.Add(digest, offset = output.Position);
+                    output.Write(body, 0, body.Length);
+                }
+                list.AppendFormat(CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4}\n", target, digest, offset, body.Length, name);
+            }
+        }
+        Add(folder, legacy == null ? "all" : "modern");
+        if (legacy != null) Add(legacy, "win8");
+        if (win7 != null) Add(win7, "win7");
+        long catalogue = output.Position;
+        var bytes = Encoding.UTF8.GetBytes(list.ToString());
+        using var writer = new BinaryWriter(output, Encoding.ASCII, true);
+        writer.Write(bytes);
+        writer.Write(hash.ComputeHash(bytes));
+        writer.Write(start);
+        writer.Write(catalogue);
+        writer.Write(Encoding.ASCII.GetBytes(Mark));
     }
 }

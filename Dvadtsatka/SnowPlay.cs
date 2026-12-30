@@ -10,6 +10,8 @@ internal readonly record struct SnowBed(float X, float Y, float Q, float Half, f
     /// <summary>Where a ball touches the snow, and how far up the snow is seen.</summary>
     public float Floor(float x) { float s = Share(x); return Y - (.8f + .5f * High) * s * Q; } public float Top(float x) { float s = Share(x); return Y - (3.4f + 1.05f * High) * s * Q; }
     public bool Has(Vector2 p) => Share(p.X) > .3f && p.Y >= Top(p.X) - 3 * Q && p.Y <= Y + 2;
+    internal bool Touches(Seen pet) => pet.Stands && !pet.Dragged &&
+        Math.Abs(pet.At.Y + pet.Feet - Y) <= Math.Max(2, 1.5f * pet.Px);
 }
 
 /// <summary>
@@ -174,7 +176,16 @@ internal sealed class SnowHeap
     private float x, high; private bool placed, leaving; private double last = -1, since; internal const float Half = 74, High = 7;
     public SnowBed Step(IReadOnlyList<Seen> pets, (float L, float T, float R, float B) area, double t, bool held)
     {
-        float dt = last < 0 ? 0 : (float)Math.Min(t - last, .1); last = t; var one = pets.OrderBy(p => p.Id == "rover" ? 0 : p.Id == "navigator" ? 1 : 2).ThenBy(p => p.Id, StringComparer.Ordinal).First(); float q = one.Px, y = area.B; float far = float.MaxValue; bool on = false; foreach (var p in pets) { far = Math.Min(far, MathF.Abs(p.At.X - x) / q); on |= p.Stands && MathF.Abs(p.At.X - x) < (p.Wide + 24) * q; }
+        float dt = last < 0 ? 0 : (float)Math.Clamp(t - last, 0, .1); last = t;
+        var one = pets.OrderBy(p => p.Id == "rover" ? 0 : p.Id == "navigator" ? 1 : 2).ThenBy(p => p.Id, StringComparer.Ordinal).First();
+        float q = one.Px, y = area.B, far = float.MaxValue;
+        var bed = new SnowBed(x, y, q, Half, high, area);
+        bool on = false;
+        foreach (var p in pets)
+        {
+            far = Math.Min(far, MathF.Abs(p.At.X - x) / q);
+            on |= bed.Touches(p) && MathF.Abs(p.At.X - x) < p.Wide * p.Px + 24 * q;
+        }
         if (placed && !held && !leaving) { if (x < area.L || x > area.R || far > 300 || on) { if ((since += dt) > (on ? 5 : 8) || x < area.L || x > area.R) leaving = true; } else since = 0; }
         if (!placed || leaving && high < .3f) { float l = pets.Min(p => p.At.X - p.Wide * p.Px), r = pets.Max(p => p.At.X + p.Wide * p.Px), gap = (Half - 14) * q; x = l - area.L > area.R - r ? l - gap : r + gap; x = Math.Clamp(x, area.L + (Half - 20) * q, Math.Max(area.L + (Half - 20) * q, area.R - (Half - 20) * q)); placed = true; leaving = false; since = 0; }
         high = Math.Clamp(high + (leaving ? -11 : 1.9f * (1.1f - high / High)) * dt, 0, High); return new(x, y, q, Half, high, area);

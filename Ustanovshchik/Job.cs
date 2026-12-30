@@ -71,21 +71,21 @@ internal static class Job
     /// <summary>The new files take the place of the old ones; if one of them cannot, everything goes back.</summary>
     private static void Swap(string home, string fresh, string old)
     {
-        var back = new List<(string From, string To)>(); var hide = Directory.CreateDirectory(old); hide.Attributes |= FileAttributes.Hidden;
-        void Move(string a, string b) { Directory.CreateDirectory(Path.GetDirectoryName(b)!); for (int i = 0; ; i++) try { File.Move(a, b); break; } catch (Exception e) when (i < 25 && e is IOException or UnauthorizedAccessException) { Thread.Sleep(120); } back.Add((b, a)); }
+        var back = new List<Tuple<string, string>>(); var hide = Directory.CreateDirectory(old); hide.Attributes |= FileAttributes.Hidden;
+        void Move(string a, string b) { Directory.CreateDirectory(Path.GetDirectoryName(b)!); for (int i = 0; ; i++) try { File.Move(a, b); break; } catch (Exception e) when (i < 25 && e is IOException or UnauthorizedAccessException) { Thread.Sleep(120); } back.Add(Tuple.Create(b, a)); }
         try
         {
             foreach (var f in Listed(home)) if (File.Exists(Path.Combine(home, f))) Move(Path.Combine(home, f), Path.Combine(old, f)); // also what the new version no longer has
             foreach (var f in Directory.GetFiles(fresh, "*", SearchOption.AllDirectories)) { string name = f.Substring(fresh.Length + 1), to = Path.Combine(home, name); if (File.Exists(to)) Move(to, Path.Combine(old, name)); Move(f, to); }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { for (int i = back.Count - 1; i >= 0; i--) try { Directory.CreateDirectory(Path.GetDirectoryName(back[i].To)!); File.Move(back[i].From, back[i].To); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { } if (!Directory.EnumerateFiles(old, "*", SearchOption.AllDirectories).Any()) Wipe(old); throw new Trouble("Какой-то файл питомцев занят другой программой. Закройте питомцев и попробуйте ещё раз.", e); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { for (int i = back.Count - 1; i >= 0; i--) try { Directory.CreateDirectory(Path.GetDirectoryName(back[i].Item2)!); File.Move(back[i].Item1, back[i].Item2); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { } if (!Directory.EnumerateFiles(old, "*", SearchOption.AllDirectories).Any()) Wipe(old); throw new Trouble("Какой-то файл питомцев занят другой программой. Закройте питомцев и попробуйте ещё раз.", e); }
         Wipe(fresh); Wipe(old); foreach (var d in Directory.GetDirectories(home, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length)) Drop(d);
     }
     /// <summary>An update that was cut off in the middle (the power went out) left old files aside: whatever is missing comes back first.</summary>
     private static void Heal(string home, string old) { if (!Directory.Exists(old)) return; foreach (var f in Directory.GetFiles(old, "*", SearchOption.AllDirectories)) { string to = Path.Combine(home, f.Substring(old.Length + 1)); if (File.Exists(to)) continue; Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Move(f, to); } Wipe(old); }
     private static IEnumerable<string> Listed(string home)
     {
-        string list = Path.Combine(home, List); if (!File.Exists(list)) return Array.Empty<string>(); string root = home.TrimEnd('\\') + "\\"; return File.ReadAllLines(list, Encoding.UTF8).Where(x => x.Length > 0).Select(x => x.Replace('/', '\\')).Where(x => { try { return Path.GetFullPath(root + x).StartsWith(root, StringComparison.OrdinalIgnoreCase) && !Path.IsPathRooted(x); } catch (Exception e) when (e is ArgumentException or NotSupportedException) { return false; } }).ToArray();
+        string list = Path.Combine(home, List); if (!File.Exists(list)) return new string[0]; string root = home.TrimEnd('\\') + "\\"; return File.ReadAllLines(list, Encoding.UTF8).Where(x => x.Length > 0).Select(x => x.Replace('/', '\\')).Where(x => { try { return Path.GetFullPath(root + x).StartsWith(root, StringComparison.OrdinalIgnoreCase) && !Path.IsPathRooted(x); } catch (Exception e) when (e is ArgumentException or NotSupportedException) { return false; } }).ToArray();
     }
     /// <summary>Windows may hold a folder for a moment (an antivirus, the search index), so one try is not enough.</summary>
     private static void Wipe(string dir) { for (int i = 0; i < 12 && Directory.Exists(dir); i++) { if (i > 0) Thread.Sleep(80); try { Directory.Delete(dir, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } } }

@@ -64,7 +64,7 @@ internal sealed unsafe class Renderer : Stage
     public bool Draw(RobotPose p, Vector3 dieColor, nint to, int stride) { Render(p, dieColor); return Read(to, stride, true) == 1; }
 
     /// <summary>From centimetres around the middle of the picture to its pixels.</summary>
-    private Vector4 Edge(Vector4 c) => c.W <= 0 ? default : new(c.X, c.Y, c.Z * h / Span - (c.X * w + c.Y * h) / 2, 1);
+    private Vector4 Edge(Vector4 c) => c.W <= 0 ? default : new(c.X, c.Y, c.Z * h / Span - (c.X * w + c.Y * h) / 2 - c.X * PixelOffset.X - c.Y * PixelOffset.Y, 1);
 
     /// <summary>Gives the pose to the card and returns without waiting for the picture.</summary>
     public void Render(RobotPose p, Vector3 dieColor)
@@ -73,9 +73,10 @@ internal sealed unsafe class Renderer : Stage
         var view = Matrix4x4.CreateLookAt(eye, at, Vector3.UnitZ) * Matrix4x4.CreatePerspectiveFieldOfView(fov, aspect, dist - 200, dist + 200);
         var key = Vector3.Normalize(new Vector3(-.55f, -.62f, .72f)); var light = Matrix4x4.CreateLookAt(at + key * 200, at, Vector3.UnitZ) * Matrix4x4.CreateOrthographic(230, 230, 20, 380);
         var die = Matrix4x4.CreateScale(17 * p.Die) * Matrix4x4.CreateFromYawPitchRoll(p.DieSpin * .7f, p.DieSpin, p.DieSpin * .4f) * Matrix4x4.CreateTranslation(p.DieAt);
+        MayHide = p.Cuts[0].W > 0 || p.Cuts[1].W > 0;
         var f = new Frame { Scene = p.Light, ViewProj = view, LightProj = light, Eye = new(eye, 1), Morph = new(p.Blink, p.Open, p.Happy, 0), Fx = new(p.Time, p.Glow, p.Thrust, p.Die), Die0 = new(dieColor, 1), DieWorld = die, Size = new(1f / W, 1f / H, 2f / w, 2f / h), Tint = p.Tint, CutA = Edge(p.Cuts[0]), CutB = Edge(p.Cuts[1]) };
         // HLSL reads matrices column by column, System.Numerics stores rows: transpose once here
-        f.ViewProj = Matrix4x4.Transpose(f.ViewProj); f.LightProj = Matrix4x4.Transpose(f.LightProj); f.DieWorld = Matrix4x4.Transpose(f.DieWorld); ctx.UpdateSubresource(f, cbFrame);
+        f.ViewProj = Project(f.ViewProj); f.LightProj = Matrix4x4.Transpose(f.LightProj); f.DieWorld = Matrix4x4.Transpose(f.DieWorld); ctx.UpdateSubresource(f, cbFrame);
         Span<Matrix4x4> bones = stackalloc Matrix4x4[32]; bones.Fill(Matrix4x4.Identity); for (int i = 0; i < rig.Palette.Length; i++) bones[i] = Matrix4x4.Transpose(rig.Palette[i]);
         bones[31] = Matrix4x4.Transpose(Matrix4x4.CreateTranslation(0, 0, 13) * rig.Palette[Array.IndexOf(model.Names, "thruster")]);
         for (int i = 0; i < p.Props.Length; i++) if (p.Props[i] is { } at2) bones[22 + i] = Matrix4x4.Transpose(at2);
@@ -85,7 +86,7 @@ internal sealed unsafe class Renderer : Stage
         ctx.PSUnsetShaderResource(3); ctx.PSUnsetShaderResource(4); ctx.PSUnsetShaderResource(5);
         ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList); ctx.IASetInputLayout(layout); ctx.IASetVertexBuffer(0, vb, (uint)model.Stride); ctx.IASetIndexBuffer(ib, Format.R32_UInt, 0); ctx.OMSetBlendState(solid);
         // shadow of the key light
-        ctx.OMSetRenderTargets((ID3D11RenderTargetView?)null!, shadowDsv); ctx.ClearDepthStencilView(shadowDsv, DepthStencilClearFlags.Depth, 1, 0); ctx.RSSetViewport(0, 0, ShadowSize, ShadowSize); ctx.RSSetState(shadowRaster); ctx.OMSetDepthStencilState(depthOn); ctx.VSSetShader(vsShadow); ctx.PSSetShader(null); ctx.DrawIndexed((uint)model.IndexCount, 0, 0); Things(p, false);
+        ctx.OMSetRenderTargets((ID3D11RenderTargetView?)null!, shadowDsv); ctx.ClearDepthStencilView(shadowDsv, DepthStencilClearFlags.Depth, 1, 0); ctx.RSSetViewport(0, 0, ShadowPixels, ShadowPixels); ctx.RSSetState(shadowRaster); ctx.OMSetDepthStencilState(depthOn); ctx.VSSetShader(vsShadow); ctx.PSSetShader(null); ctx.DrawIndexed((uint)model.IndexCount, 0, 0); Things(p, false);
         ctx.IASetVertexBuffer(0, vb, (uint)model.Stride); ctx.IASetIndexBuffer(ib, Format.R32_UInt, 0);
         // robot
         ctx.OMSetRenderTargets(msaaRtv!, dsv); ctx.ClearRenderTargetView(msaaRtv!, new Color4(0, 0, 0, 0)); ctx.ClearDepthStencilView(dsv!, DepthStencilClearFlags.Depth, 1, 0); ctx.RSSetViewport(0, 0, W, H); ctx.RSSetState(two); ctx.VSSetShader(vs); ctx.PSSetShader(ps); ctx.PSSetShaderResource(3, shadowSrv);

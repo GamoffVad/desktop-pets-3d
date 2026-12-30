@@ -3,6 +3,64 @@ namespace Dvadtsatka;
 
 // The acting in the New Year story and in the snowball fight (its first third). The things, the snow and the fire are in Story.cs; both read the same clock.
 
+/// <summary>Plan from snapshots under the company lock. Each pet applies its size on its own thread.</summary>
+internal sealed class WinterLayout((float L, float T, float R, float B) area, float[] sizes)
+{
+    internal static WinterLayout Fit(Seen?[] cast)
+    {
+        var rover = cast[2]!;
+        var a = rover.Area;
+        // Usual proportions, with two extra units for rounding the window sizes in Stage_.
+        const float robot = .58f, nav = .97f;
+        float q = Math.Min(rover.Px, Math.Min((a.B - a.T) / (250 + 74 * robot + 2),
+            (a.R - a.L) / (Story.HomeX + Story.NavX + 80 * robot + 49 * nav + 2)));
+        float[] sizes = [MathF.Round(q * robot * Renderer.Span), MathF.Round(q * nav * NavRenderer.Span), MathF.Floor(q * RoverRenderer.Span)];
+        float[] spans = [Renderer.Span, NavRenderer.Span, RoverRenderer.Span];
+        for (int i = 0; i < cast.Length; i++)
+        {
+            var s = cast[i]!;
+            float px = sizes[i] / spans[i], margin = 54 * px;
+            cast[i] = s with { Area = a, Px = px, At = new(Math.Clamp(s.At.X, a.L, a.R), a.B - s.Feet), Floor = (a.L + margin, a.R - margin) };
+        }
+        return new(a, sizes);
+    }
+
+    internal void Apply(Mind m)
+    {
+        float size = sizes[Company.Role(m)];
+        if (m.SceneSize == size && m.Area == area) return;
+        m.SceneSize = size;
+        m.Area = area;
+        m.Position = m.Clamp(m.Position);
+        if (m is NavBrain nav) nav.OnDesktop();
+        if (m is RoverBrain rover) rover.OnDesktop();
+    }
+}
+
+internal sealed partial class NavBrain
+{
+    internal void OnDesktop()
+    {
+        leapAt = -1;
+        raise = raised = 0;
+        onWindow = false;
+        standing = true;
+        Position.Y = Ground;
+        Velocity = default;
+    }
+}
+
+internal sealed partial class RoverBrain
+{
+    internal void OnDesktop()
+    {
+        onWindow = false;
+        standing = true;
+        Position.Y = Ground;
+        Velocity = default;
+    }
+}
+
 internal sealed partial class Brain
 {
     /// <summary>An arm that points at a place on the screen.</summary>

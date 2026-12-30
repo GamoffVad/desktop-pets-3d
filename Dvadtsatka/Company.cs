@@ -20,6 +20,7 @@ internal sealed record Seen
 /// <summary>One common scene. A is the robot, B is Navigator, C is the rover; who does not play is null. All read the same clock, so their moves fit together.</summary>
 internal sealed class Duet
 {
+    public WinterLayout? Layout;
     public required Duo Kind; public Mind? A, B, C; public required Mind[] Cast; public double Born; public double? T0; public volatile bool Over; public bool Asked; public int Seed; public readonly bool[] Ready = new bool[3]; /// <summary>Those who stood in the way and look on now: the players pass before or behind them.</summary>
     public readonly HashSet<Mind> Past = [];
     /// <summary>Without the rover: Side tells where the robot is, seen from Navigator (1 right, -1 left), Meet is Navigator's place, Gap the way between them. With it: Meet is the place of the rover, Side tells where the joker is, seen from the rover (with three: the robot, Navigator is opposite), Dir the way it drives, Away where it gets, Gap and GapB how far the robot and Navigator are.</summary>
@@ -48,6 +49,7 @@ internal sealed class Company
     private readonly object gate = new(); private readonly Dictionary<Mind, Slot> slots = []; private readonly Random rnd; private readonly Queue<Duo> recent = new(); private volatile Duet? duet; /// <summary>Those who played in one place a moment ago: they slide apart slowly.</summary>
     private readonly HashSet<(Mind, Mind)> apart = []; private int seats; private double squeezed; private double next = 9, pairCool; internal int Knocks; internal float Deepest;
     public Func<double> Clock; public volatile bool Together = true, /* there is snow: they may throw it */ Winter; /// <summary>The layer for snow and fire can be shown.</summary>
+    internal volatile bool WinterReady = true; // no separate render thread in the windowless tests
     internal static volatile bool Layer = true; internal Duet? Now => duet;
     public Company(int seed = 0, Func<double>? clock = null) { rnd = seed == 0 ? new() : new(seed); var w = Stopwatch.StartNew(); Clock = clock ?? (() => w.Elapsed.TotalSeconds); }
     private double R(double a, double b) => a + rnd.NextDouble() * (b - a);
@@ -89,6 +91,9 @@ internal sealed class Company
             Array.Clear(m.Crowd); m.Others.Clear(); foreach (var (o, s) in slots) if (o != m && s.Seen is { } q && now - q.When < Old) { m.Others.Add(q); if (Role(o) < 3) m.Crowd[Role(o)] = q; if (mate is null || Vector2.Distance(q.At, m.Position) < Vector2.Distance(mate.At, m.Position)) mate = q; }
             if (duet is { } d && d.Has(m) && (d.Cast.Length == 2 ? d.Cast[0] == m ? d.Cast[1] : d.Cast[0] : m == d.C ? null : d.C) is { } with && slots.GetValueOrDefault(with)?.Seen is { } w) mate = w; // in a common scene the nearest one is the partner
         }
+        var layout = Of(m)?.Layout;
+        if (layout is not null) layout.Apply(m);
+        else if (m.SceneSize is not null) { m.SceneSize = null; m.Position = m.Clamp(m.Position); }
         m.Mate = mate; if (shift != default) m.Nudge(shift); m.Velocity += kick; foreach (var h in hits) m.Hit(h); foreach (var (what, who) in news) m.Notice(what, who);
     }
 
@@ -135,7 +140,26 @@ internal sealed class Company
         if (duet is { } d)
         {
             foreach (var m in d.Cast) if (Now_(m, now) is not { } s || now - d.Born > .5 && s.State != "Together") { End(true); return; }
-            if (d.T0 is not { } t) { if (d.Cast.All(m => d.Ready[Role(m)])) d.T0 = now; else if (now - d.Born > 14) End(true); else if (d.Kind != Duo.Banter && now - d.Told > 1.2) { d.Told = now; foreach (var (m, s) in slots) if (!d.Has(m) && s.Seen is { } z && MathF.Abs(z.V.X) < 12 * z.Px) Clear(d, m, s); } } // somebody pushed or bumped stopped half-way: asked again else if (now - t > d.Length) End(false); return;
+            if (d.T0 is not { } t)
+            {
+                bool winter = d.Kind is Duo.Feast or Duo.Snow;
+                if (winter && !Layer) { End(true); return; }
+                if (d.Cast.All(m => d.Ready[Role(m)]))
+                {
+                    // The shader compiler can take longer than the walk, especially on the first offline launch.
+                    if (!winter || WinterReady) d.T0 = now;
+                    else if (now - d.Born > 90) End(true);
+                }
+                else if (now - d.Born > 14) End(true);
+                else if (d.Kind != Duo.Banter && now - d.Told > 1.2)
+                {
+                    d.Told = now;
+                    foreach (var (m, s) in slots)
+                        if (!d.Has(m) && s.Seen is { } z && MathF.Abs(z.V.X) < 12 * z.Px) Clear(d, m, s);
+                }
+            }
+            else if (now - t > d.Length) End(false);
+            return;
         }
         if (now < next || !Together) return; next = now + 1; Mind? a = Who(0), b = Who(1), c = Who(2); var see = new[] { Now_(a, now), Now_(b, now), Now_(c, now) }; bool typed = a is not null && b is not null && now - slots[a].Typed < 6 && now - slots[b].Typed < 6;
         var can = Book.Where(x => (x.Weight > 0 || x.Kind == Duo.Snow && Winter) && x.Cast.All(q => see[q - 'A'] is { Free: true }) && !recent.Contains(x.Kind) && (x.Cast.All(q => see[q - 'A']!.Mood != Mood.Sleepy) || x.Kind is Duo.Hello or Duo.Secret or Duo.Five or Duo.Spot or Duo.Banter or Duo.Hat) && Fits(x.Kind, x.Cast, see, false)).ToArray();
@@ -168,16 +192,29 @@ internal sealed class Company
     {
         lock (gate)
         {
+            bool resizing = duet?.Layout is not null;
             End(false); double now = Clock(); var x = Book.First(b => b.Kind == k); var see = new Seen?[3]; for (int i = 0; i < 3; i++) if (Who(i) is { } m) see[i] = slots[m].Seen; if (x.Cast.Any(q => see[q - 'A'] is null)) return false;
+            if (k is Duo.Feast or Duo.Snow)
+            {
+                if (!Layer || see.Any(s => s!.Dragged)) return false;
+                WinterLayout? layout = null;
+                if (resizing || !Fits(k, x.Cast, see, true))
+                {
+                    layout = WinterLayout.Fit(see);
+                    if (!Fits(k, x.Cast, see, true)) return false;
+                }
+                Begin(k, x.Cast, see, now, true, layout);
+                return duet?.Kind == k;
+            }
             if (!Fits(k, x.Cast, see, true)) { var y = Book.Where(b => b.Cast == x.Cast && Fits(b.Kind, b.Cast, see, true)).ToArray(); if (y.Length == 0) return false; x = y[0]; } Begin(x.Kind, x.Cast, see, now, true); return true;
         }
     }
-    private void Begin(Duo k, string cast, Seen?[] see, double now, bool asked)
+    private void Begin(Duo k, string cast, Seen?[] see, double now, bool asked, WinterLayout? layout = null)
     {
         recent.Enqueue(k); while (recent.Count > (slots.Count > 2 ? 9 : 4)) recent.Dequeue(); Mind? a = cast.Contains('A') ? Who(0) : null, b = cast.Contains('B') ? Who(1) : null, c = cast.Contains('C') ? Who(2) : null; Mind[] all = [.. new[] { a, b, c }.OfType<Mind>()]; float length = Book.First(x => x.Kind == k).Length, from, to;
         if (c is not null)
         {
-            if (Stage_(k, cast, see, asked) is not { } p) return; from = p.L; to = p.R; duet = new() { Kind = k, A = a, B = b, C = c, Cast = all, Born = now, Side = p.Side, Dir = p.Dir, Meet = p.Meet, Away = p.Meet + p.Far, Gap = p.Gap, GapB = p.GapB, Length = length, Asked = asked, Seed = rnd.Next(1000), Front = k switch { Duo.Stowaway or Duo.Surf or Duo.Flag or Duo.Lights or Duo.Leaf or Duo.Feast or Duo.Snow => a, Duo.Taxi or Duo.Spot or Duo.Push or Duo.Sticker => b, Duo.Banter => null, _ => c } };
+            if (Stage_(k, cast, see, asked) is not { } p) return; from = p.L; to = p.R; duet = new() { Kind = k, A = a, B = b, C = c, Cast = all, Born = now, Layout = layout, Side = p.Side, Dir = p.Dir, Meet = p.Meet, Away = p.Meet + p.Far, Gap = p.Gap, GapB = p.GapB, Length = length, Asked = asked, Seed = rnd.Next(1000), Front = k switch { Duo.Stowaway or Duo.Surf or Duo.Flag or Duo.Lights or Duo.Leaf or Duo.Feast or Duo.Snow => a, Duo.Taxi or Duo.Spot or Duo.Push or Duo.Sticker => b, Duo.Banter => null, _ => c } };
         }
         else
         {

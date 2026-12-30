@@ -60,13 +60,13 @@ internal sealed class Zoo : IDisposable
         Notes = new NoteDesk(Set.Notes, new Hands(this)); Notes.Begin(); Keys(true);
     }
     // ---- snow and the New Year
-    internal SnowLayer Sky { get; } private readonly System.Windows.Threading.DispatcherTimer year = new() { Interval = TimeSpan.FromSeconds(2) }; private List<string> guests = []; private (string Id, DateTime Till, DateTime Since)? wish; private bool played; internal static bool Festive(DateTime t) => t.Month == 12 && t.Day >= 15 || t.Month == 1 && t.Day <= 15;
+    internal SnowLayer Sky { get; } private readonly System.Windows.Threading.DispatcherTimer year = new() { Interval = TimeSpan.FromSeconds(2) }; private List<string> guests = []; private (Duo Kind, string Cast, double Since)? wish; internal static bool Festive(DateTime t) => t.Month == 12 && t.Day >= 15 || t.Month == 1 && t.Day <= 15;
     private int SnowNow => Set.Snow ?? (Festive(DateTime.Now) ? 1 : 0); private void Snowing() { Sky.Winter = SnowNow; Crew.Winter = SnowNow > 0; }
     /// <summary>A common scene is asked for. Whoever is missing comes for it, and leaves again after it.</summary>
     public void Play(string id)
     {
-        Sounds.Asked(); if (Hidden) HideAll(false); var cast = Company.Book.First(b => b.Kind.ToString() == id).Cast; if (wish is null) { foreach (string g in guests) if (Of(g).On) Call(g, false); guests = []; }
-        foreach (char c in cast) { string k = c switch { 'A' => "robot", 'B' => "navigator", _ => "rover" }; if (!pets.ContainsKey(k)) { guests.Add(k); Call(k, true); } } wish = (id, DateTime.Now.AddSeconds(12), DateTime.Now); played = false; year.Interval = TimeSpan.FromMilliseconds(200); Year();
+        Sounds.Asked(); if (Hidden) HideAll(false); var kind = Enum.Parse<Duo>(id); var cast = Company.Book.First(b => b.Kind == kind).Cast; if (wish is null) { foreach (string g in guests) if (Of(g).On) Call(g, false); guests = []; }
+        foreach (char c in cast) { string k = c switch { 'A' => "robot", 'B' => "navigator", _ => "rover" }; if (!pets.ContainsKey(k)) { guests.Add(k); Call(k, true); } } wish = (kind, cast, Crew.Clock()); year.Interval = TimeSpan.FromMilliseconds(200); Year();
     }
     /// <summary>The first rocket bursts when the clock strikes twelve.</summary>
     internal static bool Midnight(DateTime t, int met) { var y = new DateTime(t.Month == 12 ? t.Year + 1 : t.Year, 1, 1); return met != y.Year && t >= y.AddSeconds(-(Story.Show + Story.Climb)) && t < y.AddMinutes(20); }
@@ -76,7 +76,18 @@ internal sealed class Zoo : IDisposable
         if (wish is null && guests.Count == 0 && !Hidden && Company.Layer && Midnight(t, Set.Feast) && Set.Together && pets.Values.FirstOrDefault() is { } any && !Native.FullScreen(any.Handle)) { Set.Feast = t.Month == 12 ? t.Year + 1 : t.Year; Set.Save(); Play(nameof(Duo.Feast)); return; }
         if (wish is { } w)
         {
-            var (now, all, _) = Crew.Look(); if (now is not null && now.Kind.ToString() == w.Id) { wish = null; played = true; } else if (t > w.Till) wish = null; else if ((t - w.Since).TotalSeconds > (guests.Count > 0 ? 1.6 : 0) && Company.Book.First(b => b.Kind.ToString() == w.Id).Cast.All(c => all.Any(s => s.Id == (c switch { 'A' => "robot", 'B' => "navigator", _ => "rover" })))) { foreach (var p in pets.Values) { p.Listen(false); p.Do(m => m.Calm()); } Crew.Ask(Enum.Parse<Duo>(w.Id)); }
+            var (now, all, clock) = Crew.Look();
+            bool winter = w.Kind is Duo.Feast or Duo.Snow;
+            double waited = clock - w.Since;
+            if (now?.Kind == w.Kind || waited > (winter ? 45 : 12) || winter && !Company.Layer) wish = null;
+            else if (waited >= (guests.Count > 0 ? 1.6 : 0) && w.Cast.All(c => all.Any(s =>
+                s.Id == (c switch { 'A' => "robot", 'B' => "navigator", _ => "rover" }) &&
+                (!winter || !s.Dragged && s.Stands && !s.Leaps))))
+            {
+                foreach (var p in pets.Values) { p.Listen(false); p.Do(m => m.Calm()); }
+                // An accepted request is already in progress, even while the cast walks into place.
+                if (Crew.Ask(w.Kind)) wish = null;
+            }
         }
         else if (guests.Count > 0 && Crew.Now is null) { foreach (string g in guests) if (Of(g).On) Call(g, false); guests = []; Set.Save(); } year.Interval = TimeSpan.FromMilliseconds(wish is not null ? 200 : guests.Count > 0 ? 500 : 2000);
     }

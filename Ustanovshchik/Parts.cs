@@ -19,7 +19,12 @@ internal static class Look
     public static bool Motion = SystemParameters.ClientAreaAnimation; public static Color Rgb(int c, double a = 1) => Color.FromArgb((byte)(a * 255), (byte)(c >> 16), (byte)(c >> 8), (byte)c); public static Brush B(int c, double a = 1) { var b = new SolidColorBrush(Rgb(c, a)); b.Freeze(); return b; }
     public static Color Mix(Color a, Color b, double k) => Color.FromArgb((byte)(a.A + (b.A - a.A) * k), (byte)(a.R + (b.R - a.R) * k), (byte)(a.G + (b.G - a.G) * k), (byte)(a.B + (b.B - a.B) * k));
     public static BitmapSource Picture(string name, int wide = 0) { using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)!; var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.CreateOptions = BitmapCreateOptions.IgnoreColorProfile; if (wide > 0) b.DecodePixelWidth = wide; b.StreamSource = s; b.EndInit(); b.Freeze(); return b; }
-    public static FormattedText Words(string s, double size, Brush b, FontWeight w, FontFamily f, double dpi, double wide = 0) { var t = new FormattedText(s, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(f, FontStyles.Normal, w, FontStretches.Normal), size, b, dpi); if (wide > 0) { t.MaxTextWidth = wide; t.MaxLineCount = 1; t.Trimming = TextTrimming.CharacterEllipsis; } return t; }
+    public static FormattedText Words(string s, double size, Brush b, FontWeight w, FontFamily f, double wide = 0)
+    {
+        var t = new FormattedText(s, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(f, FontStyles.Normal, w, FontStretches.Normal), size, b);
+        if (wide > 0) { t.MaxTextWidth = wide; t.MaxLineCount = 1; t.Trimming = TextTrimming.CharacterEllipsis; }
+        return t;
+    }
     public static readonly Dictionary<string, Geometry> Icons = new()
     {
         ["box"] = G("M10,1.5 L10,11 M6,7.4 L10,11.4 L14,7.4 M2.5,12 L2.5,15.6 Q2.5,17.5 4.4,17.5 L15.6,17.5 Q17.5,17.5 17.5,15.6 L17.5,12"), ["tune"] = G("M2,6 L9,6 M14,6 L18,6 M2,14 L6,14 M11,14 L18,14 M14,6 A2.5,2.5 0 1 1 9,6 A2.5,2.5 0 1 1 14,6 M11,14 A2.5,2.5 0 1 1 6,14 A2.5,2.5 0 1 1 11,14"), ["back"] = G("M12,3.5 L5.5,10 L12,16.5"), ["play"] = G("M6,3.6 L16,10 L6,16.4 Z"), ["again"] = G("M16.5,10 A6.5,6.5 0 1 1 14.3,5.1 M14.8,1.8 L14.6,5.4 L11,5.2"),
@@ -38,7 +43,7 @@ internal sealed class Push : ButtonBase
     private static readonly DependencyProperty HoverProperty = DependencyProperty.Register("Hover", typeof(double), typeof(Push), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender)), DownProperty = DependencyProperty.Register("Down", typeof(double), typeof(Push), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender)); private readonly string title; private readonly string? icon; private readonly Rank rank;
     public Push(string title, string? icon, Rank rank, Action act, double w = 0, double h = 50)
     {
-        this.title = title; this.icon = icon; this.rank = rank; Template = null; Height = h; Cursor = Cursors.Hand; FocusVisualStyle = null; Focusable = true; KeyboardNavigation.SetAcceptsReturn(this, true); AutomationProperties.SetName(this, title); Width = w > 0 ? w : Look.Words(title, 15.5, Look.White, FontWeights.SemiBold, Look.Body, 1).Width + (icon is null ? 44 : 74); Click += (_, _) => act(); SnapsToDevicePixels = false;
+        this.title = title; this.icon = icon; this.rank = rank; Template = null; Height = h; Cursor = Cursors.Hand; FocusVisualStyle = null; Focusable = true; KeyboardNavigation.SetAcceptsReturn(this, true); AutomationProperties.SetName(this, title); Width = w > 0 ? w : Look.Words(title, 15.5, Look.White, FontWeights.SemiBold, Look.Body).Width + (icon is null ? 44 : 74); Click += (_, _) => act(); SnapsToDevicePixels = false;
     }
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this); private sealed class Peer : ButtonBaseAutomationPeer, System.Windows.Automation.Provider.IInvokeProvider { private readonly Push p; public Peer(Push p) : base(p) => this.p = p; protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Button; protected override string GetClassNameCore() => "Button"; public override object GetPattern(PatternInterface i) => i == PatternInterface.Invoke ? this : base.GetPattern(i); public void Invoke() { if (!IsEnabled()) throw new ElementNotEnabledException(); p.Dispatcher.BeginInvoke(new Action(p.OnClick)); } }
     private void To(DependencyProperty q, double v, int ms) { if (Look.Motion) BeginAnimation(q, new DoubleAnimation(v, TimeSpan.FromMilliseconds(ms)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }); else { BeginAnimation(q, null); SetValue(q, v); } }
@@ -48,7 +53,7 @@ internal sealed class Push : ButtonBase
         double w = ActualWidth, h = ActualHeight, hover = (double)GetValue(HoverProperty), down = (double)GetValue(DownProperty), r = rank == Rank.Bare ? 8 : 14; var all = new Rect(0, 0, w, h); double k = 1 - .025 * down; d.PushTransform(new ScaleTransform(k, k, w / 2, h / 2)); d.PushOpacity(IsEnabled ? 1 : .45); Brush ink;
         if (rank == Rank.Main) { var c = Look.Mix(Look.Amber, Look.Rgb(0xFFCB8F), .55 * hover); if (hover > 0) d.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb((byte)(34 * hover), 255, 176, 92)), null, new Rect(-5, -5, w + 10, h + 10), r + 5, r + 5); d.DrawRoundedRectangle(new SolidColorBrush(c), null, all, r, r); ink = Look.Dark; }
         else if (rank == Rank.Quiet) { d.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb((byte)(26 + 26 * hover), 214, 232, 255)), null, all, r, r); ink = Look.White; } else { d.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb((byte)(38 * hover), 214, 232, 255)), null, all, r, r); ink = hover > .5 ? Look.White : Look.Soft; }
-        if (rank == Rank.Bare && icon is not null) Look.Icon(d, icon, (w - 15) / 2, (h - 15) / 2, 15, ink, 1.5); else { var t = Look.Words(title, h < 44 ? 13.5 : 15.5, ink, FontWeights.SemiBold, Look.Body, VisualTreeHelper.GetDpi(this).PixelsPerDip); double x = icon is null ? (w - t.Width) / 2 : (w - t.Width - 29) / 2; if (icon is not null) { Look.Icon(d, icon, x, (h - 19) / 2, 19, ink, 1.9); x += 29; } d.DrawText(t, new Point(x, (h - t.Height) / 2 - .5)); }
+        if (rank == Rank.Bare && icon is not null) Look.Icon(d, icon, (w - 15) / 2, (h - 15) / 2, 15, ink, 1.5); else { var t = Look.Words(title, h < 44 ? 13.5 : 15.5, ink, FontWeights.SemiBold, Look.Body); double x = icon is null ? (w - t.Width) / 2 : (w - t.Width - 29) / 2; if (icon is not null) { Look.Icon(d, icon, x, (h - 19) / 2, 19, ink, 1.9); x += 29; } d.DrawText(t, new Point(x, (h - t.Height) / 2 - .5)); }
         d.Pop(); d.Pop(); Look.Ring(d, this, w, h, r);
     }
 }
@@ -62,7 +67,7 @@ internal sealed class Choice : ToggleButton
     protected override void OnMouseEnter(MouseEventArgs e) { base.OnMouseEnter(e); To(HoverProperty, 1, 140); } protected override void OnMouseLeave(MouseEventArgs e) { base.OnMouseLeave(e); To(HoverProperty, 0, 220); } protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e) { base.OnGotKeyboardFocus(e); InvalidateVisual(); } protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e) { base.OnLostKeyboardFocus(e); InvalidateVisual(); }
     protected override void OnRender(DrawingContext d)
     {
-        double w = ActualWidth, h = ActualHeight, on = (double)GetValue(OnProperty), hover = (double)GetValue(HoverProperty); d.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb((byte)(17 + 15 * hover), 214, 232, 255)), null, new Rect(0, 0, w, h), 12, 12); var t = Look.Words(title, 14.5, Look.White, FontWeights.Normal, Look.Body, VisualTreeHelper.GetDpi(this).PixelsPerDip, w - 86); d.DrawText(t, new Point(16, (h - t.Height) / 2 - .5));
+        double w = ActualWidth, h = ActualHeight, on = (double)GetValue(OnProperty), hover = (double)GetValue(HoverProperty); d.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb((byte)(17 + 15 * hover), 214, 232, 255)), null, new Rect(0, 0, w, h), 12, 12); var t = Look.Words(title, 14.5, Look.White, FontWeights.Normal, Look.Body, w - 86); d.DrawText(t, new Point(16, (h - t.Height) / 2 - .5));
         double x = w - 58, y = h / 2 - 12; d.DrawRoundedRectangle(new SolidColorBrush(Look.Mix(Look.Rgb(0x4A5A6B), Look.Amber, on)), null, new Rect(x, y, 44, 24), 12, 12); double cx = x + 13 + 19 * on, ry = 1.4 + 6.6 * on; d.DrawRoundedRectangle(new SolidColorBrush(Look.Mix(Look.Rgb(0xDDE5EC), Look.Rgb(0x1D1204), on)), null, new Rect(cx - 8, y + 12 - ry, 16, 2 * ry), Math.Min(8, ry), Math.Min(8, ry)); Look.Ring(d, this, w, h, 12);
     }
 }
@@ -85,7 +90,12 @@ internal sealed class Way : FrameworkElement
 /// <summary>Bright dust that hangs in the light of the picture.</summary>
 internal sealed class Dust : FrameworkElement
 {
-    private readonly (double X, double Y, double R, double V, double P, bool Warm)[] all = new (double, double, double, double, double, bool)[30]; private double clock; public Dust() { IsHitTestVisible = false; var r = new Random(20); for (int i = 0; i < all.Length; i++) all[i] = (.34 + .66 * r.NextDouble(), r.NextDouble(), .7 + 1.3 * r.NextDouble(), .008 + .018 * r.NextDouble(), r.NextDouble() * 6.3, r.NextDouble() < .72); }
+    private sealed class Particle(double x, double y, double r, double v, double p, bool warm)
+    {
+        public readonly double X = x, Y = y, R = r, V = v, P = p;
+        public readonly bool Warm = warm;
+    }
+    private readonly Particle[] all = new Particle[30]; private double clock; public Dust() { IsHitTestVisible = false; var r = new Random(20); for (int i = 0; i < all.Length; i++) all[i] = new(.34 + .66 * r.NextDouble(), r.NextDouble(), .7 + 1.3 * r.NextDouble(), .008 + .018 * r.NextDouble(), r.NextDouble() * 6.3, r.NextDouble() < .72); }
     public void Tick(double dt) { clock += dt; InvalidateVisual(); }
     protected override void OnRender(DrawingContext d)
     {

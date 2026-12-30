@@ -7,7 +7,59 @@ namespace Dvadtsatka;
 /// <summary>Development tool, "--feast folder ...": pictures of the story without a window.</summary>
 internal static partial class FeastCheck
 {
-    internal static int Run(string dir, string[] args) { Directory.CreateDirectory(dir); try { if (args.Length == 0) Parts(dir); else Film(dir, args); return 0; } catch (Exception e) { File.WriteAllText(Path.Combine(dir, "error.txt"), e.ToString()); return 1; } }
+    internal static int Run(string dir, string[] args) { Directory.CreateDirectory(dir); try { if (args.Length == 0) Parts(dir); else if (args[0] == "start") Start(dir); else if (args[0] == "graphics") Graphics(dir); else Film(dir, args); return 0; } catch (Exception e) { File.WriteAllText(Path.Combine(dir, "error.txt"), e.ToString()); return 1; } }
+    private static void Start(string dir)
+    {
+        using var log = new StreamWriter(Path.Combine(dir, "start.txt")) { AutoFlush = true };
+        int failures = 0;
+        foreach (var (w, h, dpi, robot, nav, rover) in new[]
+        {
+            (1920, 1040, 1f, 300, 330, 330), (1366, 708, 1.25f, 300, 330, 330),
+            (1280, 680, 1f, 300, 330, 420), (1920, 1008, 1.5f, 600, 200, 300),
+            (1024, 728, 1f, 300, 330, 330), (2560, 1504, 2f, 300, 330, 330),
+            (1024, 720, 1.5f, 640, 640, 640), (1920, 1040, 1f, 160, 640, 160)
+        })
+        foreach (int side in new[] { 1, -1 })
+        {
+            var s = new Scene2(3, (float)Math.Round(robot * Renderer.Air * dpi), (float)Math.Round(nav * NavRenderer.Air * dpi),
+                area: (0, 0, w, h), who: "ABC", c: (float)Math.Round(rover * RoverRenderer.Air * dpi));
+            Vector2 cursor = new(w / 2, h / 4);
+            for (int i = 0; i < 3; i++)
+            {
+                var m = s.All[i];
+                float x = m.Size * (1 + .9f * i);
+                m.Position = m.Clamp(new(side > 0 ? w - x : x, h));
+            }
+            s.Go(.5f, _ => cursor);
+            var original = s.All.Select(m => m.Size).ToArray();
+            bool ok = s.Ask(Duo.Feast, cursor) && s.Crew.Now?.Kind == Duo.Feast;
+            log.WriteLine($"{w}x{h} x{dpi} {robot}/{nav}/{rover} side {side}: {s.Crew.Now?.Kind} {s.Time:0.00} {(ok ? "OK" : "FAIL " + s.Stood)}");
+            if (!ok) { failures++; continue; }
+            // Advance in increments below the stale-pet timeout. Check the end and the next request.
+            var play = s.Crew.Now!;
+            while (s.Time < play.T0 + Story.Long - 1)
+            {
+                s.Time += .95;
+                s.Step(cursor);
+                if (s.Crew.Now != play) throw new InvalidOperationException($"Interrupted at {s.Time - play.T0}");
+            }
+            s.Time = play.T0!.Value + Story.Long;
+            s.Step(cursor);
+            s.Step(cursor);
+            if (s.Crew.Now != null || !original.SequenceEqual(s.All.Select(m => m.Size)))
+                throw new InvalidOperationException("The original sizes did not return");
+        }
+        var cold = new Scene2(7, who: "ABC");
+        cold.Crew.WinterReady = false;
+        cold.Crew.Ask(Duo.Feast);
+        cold.Go(15, _ => new(960, 200));
+        if (cold.Crew.Now is not { Kind: Duo.Feast, T0: null }) throw new InvalidOperationException("Cold start");
+        cold.Crew.WinterReady = true;
+        cold.Step(new(960, 200));
+        if (cold.Crew.Now?.T0 == null) throw new InvalidOperationException("Still waiting");
+        log.WriteLine("Cold start OK");
+        if (failures != 0) throw new InvalidOperationException($"{failures} failed starts");
+    }
     /// <summary>Lays pictures (BGRA, premultiplied) over a background and saves them.</summary>
     internal static void Save(string file, int w, int h, uint[] back, params (byte[] Px, int W, int H, int X, int Y)[] all)
     {

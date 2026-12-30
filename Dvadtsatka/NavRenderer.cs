@@ -31,6 +31,7 @@ internal sealed unsafe class NavRenderer : Stage
 
     public NavRenderer(NavModel m) : base(ShadowSize, "Robot.hlsl", "Navigator.hlsl")
     {
+        RequireBody = true;
         byte[] code = Make("VSNav", "vs_5_0"); vs = Keep(dev.CreateVertexShader(code)); vsShadow = V("VSNavShadow"); vsGround = V("VSGround"); vsLight = V("VSLight"); ps = P("PSNav"); psGlass = P("PSGlass"); psGround = P("PSGround"); psLight = P("PSLight"); cbNav = Constant(64 * 40); cbFace = Constant(sizeof(FaceData)); cbLight = Constant(12 * 96);
         layout = Keep(dev.CreateInputLayout([new("POSITION", 0, Format.R32G32B32_Float, 0, 0), new("NORMAL", 0, Format.R32G32B32_Float, 12, 0), new("TANGENT", 0, Format.R32G32B32A32_Float, 24, 0), new("TEXCOORD", 0, Format.R32G32_Float, 40, 0), new("BLENDINDICES", 0, Format.R8G8B8A8_UInt, 48, 0), new("BLENDWEIGHT", 0, Format.R32G32B32A32_Float, 52, 0)], code));
         vb = Buffer(m.Vertices, BindFlags.VertexBuffer); ib = Buffer(m.Indices, BindFlags.IndexBuffer); count = m.IndexCount; solidCount = m.Solid; string a = Path.Combine(AppContext.BaseDirectory, "Assets", "navigator"); look = [Texture(a, "Navigator_BC", true), Texture(a, "Navigator_N", false), Texture(a, "Navigator_ORM", false)]; glow = Texture(a, "Navigator_Glow", true);
@@ -55,11 +56,11 @@ internal sealed unsafe class NavRenderer : Stage
     {
         if (p.TextWeight > 0) Write(p.Text); float fov = 20 * MathF.PI / 180, dist = Span / 2 / MathF.Tan(fov / 2); var eye = new Vector3(0, -dist, FocusZ + 16); var at = new Vector3(0, 0, FocusZ);
         var view = Matrix4x4.CreateLookAt(eye, at, Vector3.UnitZ) * Matrix4x4.CreatePerspectiveFieldOfView(fov, (float)w / h, dist - 220, dist + 220); var key = Vector3.Normalize(new Vector3(-.55f, -.62f, .72f)); var mid = new Vector3(0, 0, 80); var light = Matrix4x4.CreateLookAt(mid + key * 260, mid, Vector3.UnitZ) * Matrix4x4.CreateOrthographic(236, 236, 20, 500);
-        var f = new Frame { Scene = p.Light, ViewProj = Matrix4x4.Transpose(view), LightProj = Matrix4x4.Transpose(light), Eye = new(eye, 1), Fx = new(p.Time % 1000, 1, 0, 0), DieWorld = Matrix4x4.Identity, Size = new(1f / W, 1f / H, 2f / w, 2f / h) }; ctx.UpdateSubresource(f, cbFrame);
+        var f = new Frame { Scene = p.Light, ViewProj = Project(view), LightProj = Matrix4x4.Transpose(light), Eye = new(eye, 1), Fx = new(p.Time % 1000, 1, 0, 0), DieWorld = Matrix4x4.Identity, Size = new(1f / W, 1f / H, 2f / w, 2f / h) }; ctx.UpdateSubresource(f, cbFrame);
         var d = new FaceData { EyeC = p.EyeC, EyeD = p.EyeD, Lamp = p.Lamp, Text = new(p.TextWeight, 0, 0, 0) }; new Span<Vector4>(d.Spots, 4).Clear(); p.Spots.CopyTo(new Span<Vector4>(d.Spots, 4)); p.EyeA.CopyTo(new Span<Vector4>(d.EyeA, 2)); p.EyeB.CopyTo(new Span<Vector4>(d.EyeB, 2)); ctx.UpdateSubresource(d, cbFace);
         ID3D11Buffer[] cbs = [cbFrame, cbFrame, cbPart, cbSprites, cbNav, cbFace, cbLight]; ctx.VSSetConstantBuffers(0, cbs); ctx.PSSetConstantBuffers(0, cbs); ID3D11SamplerState[] sm = [wrap, compare, clamp]; ctx.PSSetSamplers(0, sm); ctx.PSUnsetShaderResource(3); ctx.PSUnsetShaderResource(4); ctx.PSUnsetShaderResource(5); ctx.PSSetShaderResource(7, glow); ctx.PSSetShaderResource(8, words);
         // shadow of the key light
-        ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList); ctx.IASetInputLayout(layout); ctx.OMSetBlendState(solid); ctx.OMSetRenderTargets((ID3D11RenderTargetView?)null!, shadowDsv); ctx.ClearDepthStencilView(shadowDsv, DepthStencilClearFlags.Depth, 1, 0); ctx.RSSetViewport(0, 0, ShadowSize, ShadowSize); ctx.RSSetState(shadowRaster); ctx.OMSetDepthStencilState(depthOn); ctx.VSSetShader(vsShadow); ctx.PSSetShader(null); Body(p, false);
+        ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList); ctx.IASetInputLayout(layout); ctx.OMSetBlendState(solid); ctx.OMSetRenderTargets((ID3D11RenderTargetView?)null!, shadowDsv); ctx.ClearDepthStencilView(shadowDsv, DepthStencilClearFlags.Depth, 1, 0); ctx.RSSetViewport(0, 0, ShadowPixels, ShadowPixels); ctx.RSSetState(shadowRaster); ctx.OMSetDepthStencilState(depthOn); ctx.VSSetShader(vsShadow); ctx.PSSetShader(null); Body(p, false);
         // ground, then the robot
         ctx.OMSetRenderTargets(msaaRtv!, dsv); ctx.ClearRenderTargetView(msaaRtv!, new Color4(0, 0, 0, 0)); ctx.ClearDepthStencilView(dsv!, DepthStencilClearFlags.Depth, 1, 0); ctx.RSSetViewport(0, 0, W, H); ctx.RSSetState(two);
         ctx.OMSetBlendState(over); ctx.OMSetDepthStencilState(depthOff); ctx.IASetInputLayout(null); ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleStrip); ctx.VSSetShader(vsGround); ctx.PSSetShader(psGround); ctx.DrawInstanced(4, 4, 0, 0); Rays(p, true);
@@ -77,5 +78,5 @@ internal sealed unsafe class NavRenderer : Stage
 }
 internal sealed class NavDrawer(NavBrain b) : Drawer
 {
-    private readonly NavRenderer r = new(NavBrain.Model); public override void Resize(int w, int h) => r.Resize(w, h); public override void Render() => r.Render(b.Pose); public override int Read(nint to, int stride, bool wait) => r.Read(to, stride, wait); public override void Dispose() => r.Dispose();
+    private readonly NavRenderer r = new(NavBrain.Model); internal override Stage Surface => r; public override void Render() => r.Render(b.Pose);
 }

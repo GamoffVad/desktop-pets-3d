@@ -115,7 +115,9 @@ Texture2D Halo : register(t5);
 float3 Curve(float3 x) { x *= .60; return saturate((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14)); }
 float4 PSFinal(QOut i) : SV_Target
 {
-    float4 c = 0; [unroll] for (int y = 0; y < 2; ++y) [unroll] for (int x = 0; x < 2; ++x) c += Src.Sample(Lin, i.UV + (float2(x, y) - .5) * Size.xy); c /= 4;
+    float4 c;
+    if (Kind.w > .5) c = Src.Sample(Lin, i.UV);
+    else { c = 0; [unroll] for (int y = 0; y < 2; ++y) [unroll] for (int x = 0; x < 2; ++x) c += Src.Sample(Lin, i.UV + (float2(x, y) - .5) * Size.xy); c /= 4; }
     float3 body = pow(Curve(c.rgb / max(c.a, .002)), 1 / 2.2) * c.a;                                       // premultiplied, as WPF wants it
     float3 g = pow(1 - exp(-Halo.Sample(Lin, i.UV).rgb * .36), 1 / 1.7);                                    // light around the lamps, screen blended
     float3 rgb = body + g * (1 - body); float a = saturate(c.a + max(g.r, max(g.g, g.b)) * (1 - c.a) * .9); 

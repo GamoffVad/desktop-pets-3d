@@ -3,7 +3,6 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Vortice.D3DCompiler;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -15,7 +14,17 @@ namespace Dvadtsatka;
 internal abstract unsafe class Stage : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)] protected struct Frame { public Matrix4x4 ViewProj, LightProj; public Vector4 Eye, Morph, Fx, Die0; public Matrix4x4 DieWorld; public Vector4 Size, Tint, CutA, CutB; public Vector4 FarC, FarAt, NearC, NearAt; public SceneLight Scene { set { FarC = new(value.Sky, value.Dim); FarAt = new(value.SkyFrom, 0); NearC = new(value.Tree, 0); NearAt = new(value.TreeAt, 0); } } }
-    protected const int Samples = 4;
+    private readonly uint samples;
+    protected readonly int ShadowPixels;
+    internal Vector2 PixelOffset;
+    internal bool Economy { get; set; } = GraphicsProfile.Compatible;
+    protected bool MayHide;
+    protected bool RequireBody;
+
+    // The window itself has integer coordinates. Keep the fractional displacement
+    // in the camera so the model and the separate sheet of snow move together.
+    protected Matrix4x4 Project(Matrix4x4 view) => Matrix4x4.Transpose(view *
+        Matrix4x4.CreateTranslation(2 * PixelOffset.X / w, -2 * PixelOffset.Y / h, 0));
     protected readonly ID3D11Device dev; protected readonly ID3D11DeviceContext ctx; private readonly List<IDisposable> own = []; private readonly string code;
     protected readonly ID3D11Buffer cbFrame, cbPart, cbSprites; protected readonly ID3D11ShaderResourceView glyphs; protected readonly ID3D11VertexShader vsFull, vsSprite; protected readonly ID3D11PixelShader psSprite, psBright, psX, psY, psFinal;
     protected readonly ID3D11SamplerState wrap, compare, clamp; protected readonly ID3D11BlendState solid, over; protected readonly ID3D11DepthStencilState depthOn, depthRead, depthOff; protected readonly ID3D11RasterizerState two, shadowRaster; protected readonly ID3D11DepthStencilView shadowDsv; protected readonly ID3D11ShaderResourceView shadowSrv;
@@ -26,15 +35,12 @@ internal abstract unsafe class Stage : IDisposable
 
     protected Stage(int shadowSize, params string[] sources)
     {
-        // the main card on purpose: the built-in Intel graphics of this computer now and then leaves coloured blocks in empty places (seen in Unreal too)
-        IDXGIAdapter1? pick = null;
-        try { using var f = DXGI.CreateDXGIFactory1<IDXGIFactory6>(); f.EnumAdapterByGpuPreference(0, Environment.GetEnvironmentVariable("PET_GPU") == "saving" ? GpuPreference.MinimumPower : GpuPreference.HighPerformance, out pick); } catch (Exception) { /* older Windows: the default card */ }
-        FeatureLevel[] levels = [FeatureLevel.Level_11_0];
-        var ok = D3D11.D3D11CreateDevice(pick, pick is null ? DriverType.Hardware : DriverType.Unknown, DeviceCreationFlags.BgraSupport, levels, out ID3D11Device? d, out ID3D11DeviceContext? c);
-        if (ok.Failure || d is null) D3D11.D3D11CreateDevice(null, DriverType.Warp, DeviceCreationFlags.BgraSupport, levels, out d, out c).CheckError();
-        Adapter = pick?.Description1.Description ?? "по умолчанию"; pick?.Dispose(); dev = d!; ctx = c!;
+        (dev, ctx, Adapter) = GraphicsProfile.Open();
+        Economy |= GraphicsProfile.Compatible;
 
-        code = string.Concat(sources.Select(n => { using var s = typeof(Stage).Assembly.GetManifestResourceStream(n)!; return new StreamReader(s).ReadToEnd() + "\n"; }));
+        samples = GraphicsProfile.Samples(dev, Economy ? 2u : 4u);
+        ShadowPixels = shadowSize = Economy ? Math.Min(shadowSize, 1024) : shadowSize;
+        code = ShaderLibrary.Baked ? "" : string.Concat(sources.Select(n => { using var s = typeof(Stage).Assembly.GetManifestResourceStream(n)!; return new StreamReader(s).ReadToEnd() + "\n"; }));
         vsSprite = V("VSSprite"); psSprite = P("PSSprite"); vsFull = V("VSFull"); psBright = P("PSBright"); psX = P("PSBlurX"); psY = P("PSBlurY"); psFinal = P("PSFinal"); cbFrame = Constant(sizeof(Frame)); cbPart = Constant(16); cbSprites = Constant(16 * 144);
         wrap = Keep(dev.CreateSamplerState(new SamplerDescription(Filter.Anisotropic, TextureAddressMode.Wrap, TextureAddressMode.Wrap, TextureAddressMode.Wrap, -.4f, 8, ComparisonFunction.Never, 0, float.MaxValue)));
         clamp = Keep(dev.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Clamp, TextureAddressMode.Clamp, TextureAddressMode.Clamp, 0, 1, ComparisonFunction.Never, 0, float.MaxValue)));
@@ -47,7 +53,7 @@ internal abstract unsafe class Stage : IDisposable
         shadowDsv = Keep(dev.CreateDepthStencilView(st, new DepthStencilViewDescription(DepthStencilViewDimension.Texture2D, Format.D32_Float))); shadowSrv = Keep(dev.CreateShaderResourceView(st, new ShaderResourceViewDescription(ShaderResourceViewDimension.Texture2D, Format.R32_Float, 0, 1)));
     }
 
-    protected byte[] Make(string e, string t) => Compiler.Compile(code, e, "Pet.hlsl", t, ShaderFlags.OptimizationLevel3).ToArray();
+    protected byte[] Make(string e, string t) => ShaderLibrary.Get(dev, "Pet", e, t, code);
     protected ID3D11VertexShader V(string e) => Keep(dev.CreateVertexShader(Make(e, "vs_5_0"))); protected ID3D11PixelShader P(string e) => Keep(dev.CreatePixelShader(Make(e, "ps_5_0")));
     protected T Keep<T>(T x) where T : IDisposable { own.Add(x); return x; }
     private T KeepSized<T>(T x) where T : IDisposable { sized.Add(x); return x; }
@@ -58,7 +64,30 @@ internal abstract unsafe class Stage : IDisposable
     {
         var dec = BitmapDecoder.Create(new Uri(Path.Combine(dir, name + ".png")), BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
         BitmapSource b = new FormatConvertedBitmap(dec.Frames[0], PixelFormats.Bgra32, null, 0); int s = b.PixelWidth, t = b.PixelHeight; var px = new byte[s * t * 4]; b.CopyPixels(px, s * 4, 0);
+        // These maps can occupy more than 260 MiB with mip levels on an
+        // older adapter. Leave room for both desktop layers and three pets.
+        // Reduce all four channels independently. Some maps store data in
+        // the RGB of transparent pixels, so WPF alpha scaling would lose it.
+        if (GraphicsProfile.Compatible && s == 2048 && t == 2048)
+        {
+            HalfMap(px, s, t);
+            s /= 2; t /= 2;
+        }
         return Upload(px, s, t, srgb);
+    }
+
+    internal static void HalfMap(byte[] pixels, int width, int height)
+    {
+        if ((width & 1) != 0 || (height & 1) != 0 || width < 2 || height < 2 ||
+            (long)width * height > pixels.Length / 4) throw new ArgumentOutOfRangeException();
+        int stride = width * 4, target = 0;
+        for (int y = 0; y < height; y += 2)
+        for (int x = 0; x < stride; x += 8)
+        {
+            int i = y * stride + x;
+            for (int c = i; c < i + 4; c++)
+                pixels[target++] = (byte)((pixels[c] + pixels[c + 4] + pixels[c + stride] + pixels[c + stride + 4] + 2) / 4);
+        }
     }
 
     protected ID3D11ShaderResourceView Upload(byte[] px, int s, int t, bool srgb)
@@ -68,12 +97,17 @@ internal abstract unsafe class Stage : IDisposable
         var v = Keep(dev.CreateShaderResourceView(tex)); ctx.GenerateMips(v); return v;
     }
 
-    public void Resize(int width, int height)
+    public void Resize(int width, int height, bool sliding = false)
     {
-        if (width == w && height == h) return;
-        foreach (var x in sized) x.Dispose(); sized.Clear(); w = width; h = height; W = w * 2; H = h * 2;
-        msaa = KeepSized(dev.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, (uint)W, (uint)H, 1, 1, BindFlags.RenderTarget, sampleCount: Samples))); msaaRtv = KeepSized(dev.CreateRenderTargetView(msaa));
-        var depth = KeepSized(dev.CreateTexture2D(new Texture2DDescription(Format.D32_Float, (uint)W, (uint)H, 1, 1, BindFlags.DepthStencil, sampleCount: Samples))); dsv = KeepSized(dev.CreateDepthStencilView(depth));
+        if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(width));
+        int factor = Economy || sliding || (long)width * height > 900_000 ? 1 : 2;
+        if (width == w && height == h && W == width * factor && staging != null) return;
+        ctx.ClearState();
+        foreach (var x in sized) x.Dispose();
+        sized.Clear(); staging = null;
+        w = width; h = height; W = w * factor; H = h * factor;
+        msaa = KeepSized(dev.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, (uint)W, (uint)H, 1, 1, BindFlags.RenderTarget, sampleCount: samples))); msaaRtv = KeepSized(dev.CreateRenderTargetView(msaa));
+        var depth = KeepSized(dev.CreateTexture2D(new Texture2DDescription(Format.D32_Float, (uint)W, (uint)H, 1, 1, BindFlags.DepthStencil, sampleCount: samples))); dsv = KeepSized(dev.CreateDepthStencilView(depth));
         resolved = KeepSized(dev.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, (uint)W, (uint)H, 1, 1, BindFlags.ShaderResource | BindFlags.RenderTarget))); resolvedSrv = KeepSized(dev.CreateShaderResourceView(resolved));
         for (int i = 0; i < 2; i++) { var g = KeepSized(dev.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, (uint)Math.Max(1, w / 2), (uint)Math.Max(1, h / 2), 1, 1, BindFlags.ShaderResource | BindFlags.RenderTarget))); glowRtv[i] = KeepSized(dev.CreateRenderTargetView(g)); glowSrv[i] = KeepSized(dev.CreateShaderResourceView(g)); }
         final = KeepSized(dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.RenderTarget))); finalRtv = KeepSized(dev.CreateRenderTargetView(final));
@@ -99,12 +133,15 @@ internal abstract unsafe class Stage : IDisposable
     /// <summary>From the drawn scene to the picture in memory: light around the lamps, tone curve, transparent border.</summary>
     protected void Finish()
     {
-        ctx.ResolveSubresource(resolved!, 0, msaa!, 0, Format.R16G16B16A16_Float);
+        ctx.OMSetRenderTargets((ID3D11RenderTargetView)null!);
+        if (samples > 1) ctx.ResolveSubresource(resolved!, 0, msaa!, 0, Format.R16G16B16A16_Float);
+        else ctx.CopyResource(resolved!, msaa!);
         // glow, as wide as the picture is large
-        ctx.UpdateSubresource(new Vector4(0, 31, Math.Max(.75f, h / 380f), 0), cbPart);
+        ctx.UpdateSubresource(new Vector4(0, 31, Math.Max(.75f, h / 380f), W == w ? 1 : 0), cbPart);
         ctx.IASetInputLayout(null); ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList); ctx.OMSetBlendState(solid); ctx.OMSetDepthStencilState(depthOff); ctx.VSSetShader(vsFull);
         Pass(glowRtv[0]!, Math.Max(1, w / 2), Math.Max(1, h / 2), psBright, resolvedSrv!); Pass(glowRtv[1]!, Math.Max(1, w / 2), Math.Max(1, h / 2), psX, glowSrv[0]!); Pass(glowRtv[0]!, Math.Max(1, w / 2), Math.Max(1, h / 2), psY, glowSrv[1]!);
         ctx.PSUnsetShaderResource(4); ctx.OMSetRenderTargets(finalRtv!); ctx.PSSetShaderResource(5, glowSrv[0]!); Pass(finalRtv!, w, h, psFinal, resolvedSrv!);
+        ctx.OMSetRenderTargets((ID3D11RenderTargetView)null!);
         ctx.CopyResource(staging!, final!); ctx.Flush();
     }
 
@@ -112,10 +149,49 @@ internal abstract unsafe class Stage : IDisposable
     public int Read(nint to, int stride, bool wait)
     {
         if (ctx.Map(staging!, 0, MapMode.Read, wait ? Vortice.Direct3D11.MapFlags.None : Vortice.Direct3D11.MapFlags.DoNotWait, out var map) is { Failure: true } e) { if (e.Code == unchecked((int)0x887A000A)) return 0; e.CheckError(); }
-        for (int y = 0; y < h; y++) System.Buffer.MemoryCopy((byte*)map.DataPointer + y * map.RowPitch, (byte*)to + y * stride, w * 4, w * 4);
-        ctx.Unmap(staging!, 0);
-        // the shader fades to nothing at the border, so the outermost pixels are always empty in a healthy picture
-        uint* line = (uint*)to; int step = stride / 4; for (int x = 0; x < w; x++) if (line[x] != 0 || line[(h - 1) * step + x] != 0) return -1; for (int y = 0; y < h; y++) if (line[y * step] != 0 || line[y * step + w - 1] != 0) return -1; return 1;
+        try
+        {
+            if (to == 0 || stride < w * 4 || !ValidFrame(map.DataPointer, (int)map.RowPitch, w, h, MayHide, RequireBody)) return -1;
+            for (int y = 0; y < h; y++) System.Buffer.MemoryCopy((byte*)map.DataPointer + y * map.RowPitch, (byte*)to + y * stride, w * 4, w * 4);
+            return 1;
+        }
+        finally { ctx.Unmap(staging!, 0); }
+    }
+
+    internal static bool ValidFrame(nint src, int pitch, int width, int height, bool mayHide, bool requireBody = false)
+    {
+        if (src == 0 || width <= 0 || height <= 0 || pitch < width * 4 || pitch % 4 != 0) return false;
+        // The shader always fades the border to zero. A fully transparent image
+        // is intentional only when the robot is clipped by scenery.
+        uint* line = (uint*)src;
+        int step = pitch / 4;
+        for (int x = 0; x < width; x++)
+            if (line[x] != 0 || line[(height - 1) * step + x] != 0) return false;
+        for (int y = 1; y < height - 1; y++)
+            if (line[y * step] != 0 || line[y * step + width - 1] != 0) return false;
+        if (mayHide) return true;
+        if (requireBody)
+        {
+            // Navigator never intentionally vanishes. Its floor shadow and
+            // particles can still be drawn when the main mesh has been lost.
+            // Sample at most ~200 rows, prioritising the centre of the frame.
+            int stepXY = Math.Max(1, Math.Min(width, height) / 180);
+            int needed = Math.Max(1, (width / stepXY) * (height / stepXY) / 250);
+            for (int i = 0; i < height; i += stepXY)
+            {
+                uint* row = line + ((height / 2 + i) % height) * step;
+                for (int x = 1; x < width - 1; x += stepXY)
+                    if (row[x] >= 0xc0000000u && --needed == 0) return true;
+            }
+            return false;
+        }
+        for (int i = 0; i < height; i++)
+        {
+            int y = (height / 2 + i) % height;
+            for (int x = 1; x < width - 1; x++)
+                if (line[y * step + x] >= 0x08000000) return true;
+        }
+        return false;
     }
 
     // letters and signs: white shape in red, soft shadow in green
