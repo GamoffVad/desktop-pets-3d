@@ -115,10 +115,41 @@ float4 GlassShade(IOut i)
     c += (Studio(R, .02) * .5 + b) * (.04 + .5 * f); c *= under; if (i.E.z > 7.5) { float w = Hash(floor(N.xz * 23) + floor(Cam.w * 2.5)); c = c * (.75 + .5 * w) + tint * step(.93, w) * (1.2 + 2.5 * Tree2.w * Tree3.w); } /* cut glass: now one face flashes, now another */
     if (frost > 0) { float g = saturate(frost); c = lerp(c, White(i.W, normalize(N + float3(0, 0, .3)), .8, .9, .95, .8, a * .6), g * .85) + Glitter(i.O * 9, N, Cam.w) * g * 2; } float m = max(c.r, max(c.g, c.b)); return float4(c * min(1, 3.0 / max(m, .01)), 1) * i.E.y;
 }
+static const float3 Taste[10] = { float3(.90, .82, .70), float3(.90, .40, .46), float3(.070, .026, .013), float3(.56, .010, .022), float3(1, .72, .30), float3(.9, .9, .9), float3(.93, .90, .84), float3(.02, .018, .016), float3(.46, .62, .80), float3(.92, .20, .30) };
+static const float3 Pearl[4] = { float3(.95, .72, .16), float3(.20, .62, .86), float3(.93, .90, .86), float3(.48, .30, .80) };
+/// the birthday cake: cream, glaze, berries, gold and wax; UV.x tells which. E.x: how strongly its candles burn
+float4 Sweet(IOut i)
+{
+    float3 N = normalize(i.N), V = float3(0, -Look.y, Look.x); int m = (int)(i.UV.x + .5); float3 base = Taste[m], o = i.O; float rough = .55, metal = 0, clear = .06, soft = .45, ao = 1, a = atan2(o.y, o.x);
+    if (m <= 1) { float g = Noise(float2(a * 26, o.z * 5)), g2 = Noise(float2(a * 70, o.z * 13)); N = normalize(N + float3((g - .5) * .14, 0, (g2 - .5) * .16)); base *= .94 + .10 * g; }
+    if (m == 2) { rough = .20; clear = .85; soft = 0; base *= .8 + .5 * Noise(float2(a * 9, o.z)); }
+    if (m == 3) { rough = .24; clear = .9; soft = .5; }
+    if (m == 4) { rough = .20; metal = 1; clear = 0; soft = 0; }
+    if (m == 5) { base = Pearl[(uint)(saturate(1 - i.UV.y) * 3.99)]; rough = .22; clear = .8; soft = .2; }
+    if (m == 6) { float s = abs(frac(a / 6.2832 + o.z * .21) - .5); base = lerp(base, float3(.90, .16, .30), smoothstep(.27, .24, s)); rough = .36; clear = .25; soft = .8; }
+    if (m == 7) { rough = .9; soft = 0; clear = 0; }
+    if (m == 8) { rough = .10; clear = .9; soft = .1; }
+    if (m == 9) { float s = Noise(o.xz * 7); base = lerp(base, float3(1, .62, .22), smoothstep(.70, .74, s)); rough = .30; clear = .6; soft = .8; }
+    if (m <= 5) { ao = lerp(.55, 1, smoothstep(11, 15, o.z)); if (o.z > 25.4 && length(o.xy) > 14) ao *= lerp(.62, 1, smoothstep(14.4, 20.5, length(o.xy))); }
+    float nv = saturate(dot(N, V)); float3 c = Shade(i.W, N, base, rough, metal, ao, clear) + base * soft * (.10 + .16 * (1 - nv)) * Day() * ao;
+    if (i.E.x > 0) { float3 flame = float3(2.6, 1.30, .46) * i.E.x;
+        if (m == 6 || m == 9) { float top = m == 6 ? 8.9 : 12.6; c += base * flame * (.25 + 1.6 * exp((o.z - top) * .42)); }
+        else if (m == 7) c += flame * smoothstep(.5, 1.0, Noise(float2(Cam.w * 3, o.z)) * .4 + .8) * step(8.8, o.z) * .8;
+        else { float3 d = float3(0, 0, 55) - o; float l2 = dot(d, d); d /= sqrt(l2); float3 h = normalize(d + V); c += (base * (saturate(dot(d, N) * .75 + .25)) + (metal > 0 ? base : .10) * pow(saturate(dot(h, N)), lerp(120, 12, rough)) * 1.6) * flame * 620 / (l2 + 260) * ao; } }
+    float l = max(c.r, max(c.g, c.b)); return float4(c * min(1, 2.4 / max(l, .01)), 1) * i.E.y;
+}
+static const float3 Rubber[6] = { float3(.92, .09, .10), float3(.98, .55, .05), float3(.05, .56, .74), float3(.50, .16, .80), float3(.96, .24, .48), float3(.10, .40, .92) };
+/// a balloon: thin rubber, light goes through it at the edge; E.x is the colour
+float4 Latex(IOut i)
+{
+    float3 N = normalize(i.N), V = float3(0, -Look.y, Look.x); if (i.UV.x > 11.5) return float4(float3(.72, .70, .74) * Day(), 1) * i.E.y; float3 base = Rubber[(uint)(i.E.x + .5) % 6]; float nv = saturate(abs(dot(N, V))), rim = pow(1 - nv, 1.7);
+    float3 c = Shade(i.W, N, base * .75, .09, 0, 1, 1) + base * (.20 + .75 * rim) * lerp(.55, 1, Day()) + base * Sky.rgb * .5; if (i.UV.x > 10.5) c *= .6; float3 R = reflect(-V, N), w = normalize(float3(-.42, -.62, .66)); c += .9 * smoothstep(.955, .985, dot(R, w)) * Day(); 
+    float l = max(c.r, max(c.g, c.b)); return float4(c * min(1, 2.0 / max(l, .01)), 1) * i.E.y * lerp(.90, 1, rim);
+}
 float4 PSItem(IOut i) : SV_Target
 {
     Box(i.Pos.xy, i.E.w);
-    float3 Ng = normalize(i.N), base = BC.Sample(Smp, i.UV).rgb, orm = ORM.Sample(Smp, i.UV).rgb, n = NT.Sample(Smp, i.UV).xyz * 2 - 1; n.y = -n.y; float3 T = normalize(i.T.xyz - Ng * dot(Ng, i.T.xyz)), B = cross(Ng, T) * i.T.w, N = normalize(T * n.x + B * n.y + Ng * n.z); int k = (int)(i.E.z + .5); float al = i.E.y; if (k >= 7) return GlassShade(i);
+    float3 Ng = normalize(i.N), base = BC.Sample(Smp, i.UV).rgb, orm = ORM.Sample(Smp, i.UV).rgb, n = NT.Sample(Smp, i.UV).xyz * 2 - 1; n.y = -n.y; float3 T = normalize(i.T.xyz - Ng * dot(Ng, i.T.xyz)), B = cross(Ng, T) * i.T.w, N = normalize(T * n.x + B * n.y + Ng * n.z); int k = (int)(i.E.z + .5); float al = i.E.y; if (k == 9) return Sweet(i); if (k == 10) return Latex(i); if (k >= 7) return GlassShade(i);
     if (k == 1) { float big = saturate(i.E.x); float2 u = float2(i.O.x + i.O.y, i.O.z) * lerp(.06, .15, big); float3 s = Ground.Sample(Smp, u).rgb; float4 g4 = GroundN.Sample(Smp, u); N = normalize(lerp(N + Ng * .8, normalize(i.O) * .001 + N * .55 + Ng * .9, big) + float3(g4.x * 2 - 1, 0, 1 - g4.y * 2) * .55 * big); return float4(White(i.W, N, .8, orm.r, lerp(.84, 1, s), 1, Glow(i.W, N) * 1.1) + Glitter(i.O * 1.5, N, Cam.w) * 1.6, 1) * al; } // snow
     if (k == 2) { float2 u = float2(atan2(i.O.y, i.O.x) / PI * 1.0, i.O.z * .05); base = Pic.Sample(Smp, u).rgb; float4 r = PicN.Sample(Smp, u); r.xy = r.xy * 2 - 1; float3 side = normalize(cross(float3(0, 0, 1), Ng)); N = normalize(Ng * r.z + side * r.x * 1.3 - float3(0, 0, 1) * r.y * 1.3); return float4(Shade(i.W, N, base, .82, 0, saturate(r.a * 1.4) * .55, 0), 1) * al; } // bark
     if (k == 4) { float a = atan2(i.O.x, i.O.z), y = -i.O.y; float ring = Noise(float2(y * 34, a * 1.3 + 5)), fine = Noise(float2(y * 90, a * 5)); base = lerp(float3(.80, .20, .025), float3(.95, .36, .05), ring) * lerp(.72, 1.05, fine) * lerp(.75, 1, smoothstep(0, .12, y)); base = lerp(base, float3(.30, .10, .03), step(.80, ring) * step(.5, fine) * .7); N = normalize(Ng + float3(0, (ring - .5) * .35, 0)); return float4(Shade(i.W, N, base, .50, 0, 1, .10), 1) * al; } // the carrot

@@ -19,7 +19,7 @@ internal sealed partial class Brain
             else { hold = home; holdV = default; } d.Ready[0] = far < 9 * u && Velocity.Length() < 60 * u; return;
         }
         hasTarget = false; flySpeed = 1; hold = home; holdV = default; if (duoStep < 0) { duoStep = 0; step = 0; } static Vector2 Mix(Vector2 a, Vector2 b, float k, float high = 0) => Vector2.Lerp(a, b, k) - new Vector2(0, 4 * high * k * (1 - k));
-        if (d.Kind is Duo.Feast or Duo.Snow) hold = Story.Fly(d, c, t, u, Area.T + 74 * u);
+        if (d.Kind is Duo.Feast or Duo.Snow or Duo.Party) hold = Story.Fly(d, c, t, u, Area.T + 74 * u);
         switch (d.Kind)
         {
             case Duo.Stowaway:
@@ -63,7 +63,7 @@ internal sealed partial class Brain
     /// <summary>What he does with his arms, head and face.</summary>
     private void PrankAct(Duo kind, float t, float w, float dt, bool live)
     {
-        if (kind is Duo.Feast or Duo.Snow) { FeastAct(t, w, dt, live); return; }
+        if (kind is Duo.Feast or Duo.Snow or Duo.Party) { if (kind == Duo.Party) PartyAct(t, w, dt, live); else FeastAct(t, w, dt, live); return; }
         var p = Pose; int s = duoSide; bool near = s > 0; float Sin(float hz, float phase = 0) => MathF.Sin((t * hz + phase) * 6.2832f); float In(float a, float z, float soft = .25f) => Smooth(a, a + soft, t) * (1 - Smooth(z - soft, z, t)); float Hit(float a, float fade = 7) => t < a ? 0 : MathF.Exp(-(t - a) * fade); bool Now(float a) => live && t >= a && t - dt < a;
         void Arm(bool right, float up, float forward = 0, float turn = 0) => p.Add(right ? "arm_R" : "arm_L", -forward * w, (right ? up : -up) * w, (right ? turn : -turn) * w); void Head(float nod, float tilt = 0, float turn = 0) => p.Add("head", nod * w, tilt * w, turn * w); void Body(float nod, float tilt = 0, float turn = 0, float x = 0, float z = 0) => p.Add("body", nod * w, tilt * w, turn * w, x * w, 0, z * w); void Face(float b, float o, float h) { if (live) face = (b, o, h); } void Look(float x, float y = 2) { if (live) lookAt = new(x, y); }
         void Laugh(float k) { if (k < .01f) return; float j = MathF.Sin(t * 30); Body(0, 4 * j * k, 0, 0, 2 * MathF.Abs(j) * k); Head(-7 * k, -6 * j * k); Arm(true, (28 + 10 * j) * k, 30 * k); Arm(false, (28 - 10 * j) * k, 30 * k); if (k > .3f) Face(0, 0, 1); }
@@ -143,7 +143,7 @@ internal sealed partial class NavBrain
             float room = Company.Reach(c.Shape, s) + 34 * Px, free = at_.X + s * room; if ((Position.X - at_.X) * s > 0 && (free - place) * s > 0 && free > Left && free < Right) { place = free; if (walking && (goalX - place) * s < 0) walking = false; }
             b.LookAt = walking ? new Vector3(b.X + Math.Sign(goalX - Position.X) * 160, -120, 74) : him; if (!walking) { b.Face = -s * 26; if (MathF.Abs(Position.X - place) > 42 * Px) Walk(place, 90); else Track(place); } b.Smile = .6f; d.Ready[1] = !walking && MathF.Abs(Velocity.X) < 12 * Px && MathF.Abs(Position.X - PlaceOf(d)) < 9 * Px; return;
         }
-        walking = false; Track(place); b.LookAt = him; b.LookShare = .85f; if (d.Kind is Duo.Feast or Duo.Snow) { Feast(d, s, near, far, place, Crowd[0]!, c, him, dt); return; }
+        walking = false; Track(place); b.LookAt = him; b.LookShare = .85f; if (d.Kind is Duo.Feast or Duo.Snow or Duo.Party) { if (d.Kind == Duo.Party) Party(d, s, near, far, Crowd[0]!, c, him); else Feast(d, s, near, far, place, Crowd[0]!, c, him, dt); return; }
         switch (d.Kind)
         {
             case Duo.Taxi:

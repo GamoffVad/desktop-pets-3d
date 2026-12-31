@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace Dvadtsatka;
 
 /// <summary>What was found in the words of the person: when, how often, and where in the text it stands.</summary>
-internal sealed record Found(DateTime At, Repeat Repeat, IReadOnlyList<(int Start, int Length)> Spans);
+internal sealed record Found(DateTime At, Repeat Repeat, IReadOnlyList<(int Start, int Length)> Spans, /* a birthday: the year of birth if it was said */ int Born = 0, bool Birth = false);
 
 /// <summary>Understands dates and times written in Russian the way people write them: "завтра в 10", "в пятницу вечером", "через полчаса", "по будням в 18:00", "15 января".</summary>
 internal static partial class NoteDates
@@ -20,7 +20,9 @@ internal static partial class NoteDates
         public bool HasDay => Day is not null || Week is not null || Moment is not null; public bool HasTime => Hour is not null || Part > 0 || Exact;
     }
 
-    public static Found? Read(string text, DateTime now)
+    /// <summary>birthday: the card was opened for one, so a name and a day are enough.</summary>
+    public static Found? Read(string text, DateTime now, bool birthday = false) => Birthdays.Read(text, now, birthday) ?? Moment(text, now);
+    internal static Found? Moment(string text, DateTime now)
     {
         if (text.Length > 4000) text = text[..4000]; string low = text.ToLowerInvariant().Replace('ё', 'е'); if (low.Length != text.Length) return null;
         var w = Words().Matches(low).Select(m => new Word(m.Value, m.Index, m.Length)).ToArray(); var all = new List<Phrase>();

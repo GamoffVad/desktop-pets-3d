@@ -19,7 +19,7 @@ internal static partial class FeastCheck
             (1024, 728, 1f, 300, 330, 330), (2560, 1504, 2f, 300, 330, 330),
             (1024, 720, 1.5f, 640, 640, 640), (1920, 1040, 1f, 160, 640, 160)
         })
-        foreach (int side in new[] { 1, -1 })
+        foreach (var kind in new[] { Duo.Feast, Duo.Party }) foreach (int side in new[] { 1, -1 })
         {
             var s = new Scene2(3, (float)Math.Round(robot * Renderer.Air * dpi), (float)Math.Round(nav * NavRenderer.Air * dpi),
                 area: (0, 0, w, h), who: "ABC", c: (float)Math.Round(rover * RoverRenderer.Air * dpi));
@@ -32,18 +32,18 @@ internal static partial class FeastCheck
             }
             s.Go(.5f, _ => cursor);
             var original = s.All.Select(m => m.Size).ToArray();
-            bool ok = s.Ask(Duo.Feast, cursor) && s.Crew.Now?.Kind == Duo.Feast;
+            bool ok = s.Ask(kind, cursor) && s.Crew.Now?.Kind == kind; double long_ = kind == Duo.Party ? Story.PartyLong : Story.Long;
             log.WriteLine($"{w}x{h} x{dpi} {robot}/{nav}/{rover} side {side}: {s.Crew.Now?.Kind} {s.Time:0.00} {(ok ? "OK" : "FAIL " + s.Stood)}");
             if (!ok) { failures++; continue; }
             // Advance in increments below the stale-pet timeout. Check the end and the next request.
             var play = s.Crew.Now!;
-            while (s.Time < play.T0 + Story.Long - 1)
+            while (s.Time < play.T0 + long_ - 1)
             {
                 s.Time += .95;
                 s.Step(cursor);
                 if (s.Crew.Now != play) throw new InvalidOperationException($"Interrupted at {s.Time - play.T0}");
             }
-            s.Time = play.T0!.Value + Story.Long;
+            s.Time = play.T0!.Value + long_;
             s.Step(cursor);
             s.Step(cursor);
             if (s.Crew.Now != null || !original.SequenceEqual(s.All.Select(m => m.Size)))
@@ -84,11 +84,11 @@ internal static partial class FeastCheck
     internal static void Film(string dir, string[] args)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture; var kind = Enum.Parse<Duo>(args[0]); float from = float.Parse(args[1], inv), step = float.Parse(args[2], inv); int count = int.Parse(args[3]), seed = args.Length > 4 ? int.Parse(args[4]) : 3, h = 1040, w = args.Length > 5 ? int.Parse(args[5]) : 1100;
-        var s = new Scene2(seed, who: "ABC"); if (seed % 2 == 0) { s.A.Position = new(500, 700); s.B.Position.X = 1500; s.Go(.5f, _ => new(960, 200)); } var cur = new Vector2(960, 200); using var r = new FeastRenderer(); r.Resize(w, h); s.Zoom(1); var story = new Story(r); var a = new Air(); var under = new Air(); var heap = new SnowHeap(); var none = new SnowPlay(1); for (int i = 0; i < 1000; i++) heap.Step([s.C.Show(s.Time)], (0, 0, 1920, h), i / 60.0); var log = new StringBuilder_(); story.Noise = (n, x, l) => log.Add($"{s.Time - s.Crew.Now!.T0:0.00} {n} {x:0.0} {l:0.0}"); if (!s.Ask(kind, cur) || s.Crew.Now?.Kind != kind) throw new InvalidOperationException($"plays {s.Crew.Now?.Kind}: " + s.Stood); double next = from; int k = 0; var clock = new System.Diagnostics.Stopwatch();
+        var s = new Scene2(seed, who: "ABC"); if (seed % 2 == 0) { s.A.Position = new(500, 700); s.B.Position.X = 1500; s.Go(.5f, _ => new(960, 200)); } /* whose birthday: name, age */ if (args.Length > 8) s.Crew.Guest = (args[7], int.Parse(args[8])); var cur = new Vector2(960, 200); using var r = new FeastRenderer(); r.Resize(w, h); s.Zoom(1); var story = new Story(r); var a = new Air(); var under = new Air(); var heap = new SnowHeap(); var none = new SnowPlay(1); for (int i = 0; i < 1000; i++) heap.Step([s.C.Show(s.Time)], (0, 0, 1920, h), i / 60.0); var log = new StringBuilder_(); story.Noise = (n, x, l) => log.Add($"{s.Time - s.Crew.Now!.T0:0.00} {n} {x:0.0} {l:0.0}"); if (!s.Ask(kind, cur) || s.Crew.Now?.Kind != kind) throw new InvalidOperationException($"plays {s.Crew.Now?.Kind}: " + s.Stood); double next = from; int k = 0; var clock = new System.Diagnostics.Stopwatch();
         while (s.Crew.Now is { T0: { } t0 } d && k < count)
         {
             s.Step(cur); if (s.Crew.Now is null) break; float t = (float)(s.Time - t0); var (x, y, z) = (s.A.Show(s.Time), s.B.Show(s.Time), s.C.Show(s.Time)); int left = (int)Math.Clamp((x.At.X + y.At.X) / 2 - w / 2f, 0, 1920 - w); story.Fill(a, d, t, x, y, z, s.Time, new(left, 0), w, h, 1); if (w >= 1920) { var desk = heap.Step([z], (0, 0, 1920, h), s.Time, true); a.Spread(w, desk.High); a.Fade *= Math.Clamp(t / 1.2f, 0, 1); if (a.Fade < .999f) { under.DesktopSnow(desk, [x, y, z], none, 1, t, false); under.Active = null; a.Under = under; } } if (t < next) continue; next += step; s.Draw(); clock.Restart(); var b = r.Shoot(a, false); var f = r.Shoot(a, true); double ms = clock.Elapsed.TotalMilliseconds;
-            var p = s.Look(new(left + w / 2f, h / 2f), 1, w, h); var px = new byte[w * h * 4]; for (int i = 0; i < px.Length; i++) px[i] = (byte)Math.Clamp(p[i], 0, 255); Save(Path.Combine(dir, $"{kind}_{k++:00}.png"), w, h, Wall(w, h, args.Length > 6 ? 1 : 0), (b, w, h, 0, 0), (px, w, h, 0, 0), (f, w, h, 0, 0)); log.Add($"-- {t:0.00} picture {ms:0} ms");
+            var p = s.Look(new(left + w / 2f, h / 2f), 1, w, h); var px = new byte[w * h * 4]; for (int i = 0; i < px.Length; i++) px[i] = (byte)Math.Clamp(p[i], 0, 255); Save(Path.Combine(dir, $"{kind}_{k++:00}.png"), w, h, Wall(w, h, args.Length > 6 && args[6] == "1" ? 1 : 0), (b, w, h, 0, 0), (px, w, h, 0, 0), (f, w, h, 0, 0)); log.Add($"-- {t:0.00} picture {ms:0} ms");
         }
         File.WriteAllLines(Path.Combine(dir, "film.txt"), log);
     }

@@ -10,7 +10,7 @@
     <AssemblyName>Dvadtsatka</AssemblyName>
     <AssemblyTitle>Двадцатка</AssemblyTitle>
     <Product>Двадцатка, Навигатор и Ровер</Product>
-    <Version>1.7.0</Version>
+    <Version>1.8.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>../../Dvadtsatka/icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>

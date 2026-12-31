@@ -11,7 +11,7 @@ internal static partial class NoteCheck
     public static int Run(string dir, string part)
     {
         Directory.CreateDirectory(dir); log = new StreamWriter(Path.Combine(dir, $"notes_{part}.txt"));
-        try { switch (part) { case "store": Store(Path.Combine(dir, "store")); break; case "dates": Dates(); break; case "rows": Rows(); break; case "look": Look(dir); break; case "editor": Editing(); break; case "ring": Ringing(Path.Combine(dir, "ring")); break; case "cards": Cards(Path.Combine(dir, "cards")); break; default: Say(false, "no such part: " + part); break; } } catch (Exception e) { Say(false, e.ToString()); }
+        try { switch (part) { case "store": Store(Path.Combine(dir, "store")); break; case "dates": Dates(); break; case "birth": Births(Path.Combine(dir, "birth")); break; case "rows": Rows(); break; case "look": Look(dir); break; case "editor": Editing(); break; case "ring": Ringing(Path.Combine(dir, "ring")); break; case "cards": Cards(Path.Combine(dir, "cards")); break; default: Say(false, "no such part: " + part); break; } } catch (Exception e) { Say(false, e.ToString()); }
         log.Dispose(); return bad;
     }
 

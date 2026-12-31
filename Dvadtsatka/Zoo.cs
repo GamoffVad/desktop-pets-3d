@@ -63,9 +63,9 @@ internal sealed class Zoo : IDisposable
     internal SnowLayer Sky { get; } private readonly System.Windows.Threading.DispatcherTimer year = new() { Interval = TimeSpan.FromSeconds(2) }; private List<string> guests = []; private (Duo Kind, string Cast, double Since)? wish; internal static bool Festive(DateTime t) => t.Month == 12 && t.Day >= 15 || t.Month == 1 && t.Day <= 15;
     private int SnowNow => Set.Snow ?? (Festive(DateTime.Now) ? 1 : 0); private void Snowing() { Sky.Winter = SnowNow; Crew.Winter = SnowNow > 0; }
     /// <summary>A common scene is asked for. Whoever is missing comes for it, and leaves again after it.</summary>
-    public void Play(string id)
+    public void Play(string id, bool asked = true)
     {
-        Sounds.Asked(); if (Hidden) HideAll(false); var kind = Enum.Parse<Duo>(id); var cast = Company.Book.First(b => b.Kind == kind).Cast; if (wish is null) { foreach (string g in guests) if (Of(g).On) Call(g, false); guests = []; }
+        if (asked) { Sounds.Asked(); if (id == nameof(Duo.Party)) Crew.Guest = Notes.Feast is { } f ? (Birthdays.Person(f.Text), Birthdays.Age(f.Born, DateTime.Now)) : ("", 0); } if (Hidden) HideAll(false); var kind = Enum.Parse<Duo>(id); var cast = Company.Book.First(b => b.Kind == kind).Cast; if (wish is null) { foreach (string g in guests) if (Of(g).On) Call(g, false); guests = []; }
         foreach (char c in cast) { string k = c switch { 'A' => "robot", 'B' => "navigator", _ => "rover" }; if (!pets.ContainsKey(k)) { guests.Add(k); Call(k, true); } } wish = (kind, cast, Crew.Clock()); year.Interval = TimeSpan.FromMilliseconds(200); Year();
     }
     /// <summary>The first rocket bursts when the clock strikes twelve.</summary>
@@ -77,7 +77,7 @@ internal sealed class Zoo : IDisposable
         if (wish is { } w)
         {
             var (now, all, clock) = Crew.Look();
-            bool winter = w.Kind is Duo.Feast or Duo.Snow;
+            bool winter = w.Kind is Duo.Feast or Duo.Snow or Duo.Party;
             double waited = clock - w.Since;
             if (now?.Kind == w.Kind || waited > (winter ? 45 : 12) || winter && !Company.Layer) wish = null;
             else if (waited >= (guests.Count > 0 ? 1.6 : 0) && w.Cast.All(c => all.Any(s =>
@@ -184,15 +184,15 @@ internal sealed class Zoo : IDisposable
         private void Do(Action<Mind> a) { Sounds.Asked(); if (z.Hidden) z.HideAll(false); if (P is null) z.Call(kind, true); P!.Listen(false); P.Do(a); } // the menu is still fading out: the pet need not wait for it
         public IReadOnlyList<(string Id, string Name)> Duets => Company.Menu(kind, z.pets.ContainsKey);
         public void PlayDuet(string id) => z.Play(id); public int Volume { get => S.Volume; set { bool heard = value != S.Volume; S.Volume = Sounds.Volume = value; Sounds.Asked(); if (heard) Sounds.Play("beep_happy", 0, .6f); } } public int Snow { get => z.SnowNow; set { S.Snow = value; z.Snowing(); } } public bool Festive => Company.Layer && Zoo.Festive(DateTime.Now);
-        public int NoteCount => z.Notes.Store.Notes.Count(n => n.Live); public NoteSettings Notes => S.Notes; public void NewNote() { z.Free(); z.Notes.New(); } public void OpenNotes() { z.Free(); z.Notes.OpenBox(); } public bool Taken(int n) => z.Taken(n); public void HoldKeys(bool hold) => z.Keys(!hold); public void SetKey(int n, int k) { if (n == 0) S.Notes.KeyNew = k; else S.Notes.KeyClip = k; }
+        public int NoteCount => z.Notes.Store.Notes.Count(n => n.Live); public NoteSettings Notes => S.Notes; public void NewNote() { z.Free(); z.Notes.New(); } public void OpenNotes() { z.Free(); z.Notes.OpenBox(); } public void NewBirthday() { z.Free(); z.Notes.New(birth: true); } public string? Birthday => Company.Layer && z.Notes.Feast is { } n ? Birthdays.Person(n.Text) : null; public bool Taken(int n) => z.Taken(n); public void HoldKeys(bool hold) => z.Keys(!hold); public void SetKey(int n, int k) { if (n == 0) S.Notes.KeyNew = k; else S.Notes.KeyClip = k; }
         public Mood Mood { get => z.Of(kind).Mood; set { z.Of(kind).Mood = value; P?.Do(m => m.SetMood(value)); } } public void Main() => Do(m => m.Main()); public void Come() { var c = Native.Cursor; Do(m => m.Come(new(c.X, c.Y))); } public void Play(string id) => Do(m => m.Demo(id));
         public double Size { get => z.Of(kind).Size; set { z.Of(kind).Size = value; P?.Grow(z.Menu?.Panel); } } public bool Here(string x) => z.pets.ContainsKey(x); public void Call(string x, bool here) { z.guests.Remove(x); z.Call(x, here); } public bool Hidden => z.Hidden; public void HideAll(bool hide) => z.HideAll(hide); public void Quit() => z.Quit(); public void Kept() => z.Set.Save();
         public bool this[Option o]
         {
-            get => o switch { Option.Follow => S.Follow, Option.Typing => S.Typing, Option.Together => S.Together, Option.Wander => S.Wander, Option.Top => S.Top, Option.NoteSound => S.Notes.Sound, Option.NoteEarly => S.Notes.Early, Option.NoteQuiet => S.Notes.Quiet, Option.Spheres => S.Favourites.Spheres, Option.Sounds => S.Sounds, _ => Autostart };
+            get => o switch { Option.Follow => S.Follow, Option.Typing => S.Typing, Option.Together => S.Together, Option.Wander => S.Wander, Option.Top => S.Top, Option.NoteSound => S.Notes.Sound, Option.NoteEarly => S.Notes.Early, Option.NoteQuiet => S.Notes.Quiet, Option.Spheres => S.Favourites.Spheres, Option.Sounds => S.Sounds, Option.BirthEarly => S.Notes.BirthEarly, Option.BirthFeast => S.Notes.BirthFeast, _ => Autostart };
             set
             {
-                switch (o) { case Option.Follow: S.Follow = value; break; case Option.Typing: S.Typing = value; Native.ListenKeys(z.ear.Handle, value); break; case Option.Wander: S.Wander = value; break; case Option.Together: S.Together = z.Crew.Together = value; break; case Option.Top: S.Top = value; break; case Option.Sounds: S.Sounds = Sounds.On = value; if (value) { Sounds.Asked(); Sounds.Play("beep_happy"); } break; case Option.Autostart: Autostart = value; break; case Option.NoteSound: S.Notes.Sound = value; if (value) Chime.Ring(); break; case Option.NoteEarly: S.Notes.Early = value; break; case Option.NoteQuiet: S.Notes.Quiet = value; break; case Option.Spheres: S.Favourites.Spheres = value; break; }
+                switch (o) { case Option.Follow: S.Follow = value; break; case Option.Typing: S.Typing = value; Native.ListenKeys(z.ear.Handle, value); break; case Option.Wander: S.Wander = value; break; case Option.Together: S.Together = z.Crew.Together = value; break; case Option.Top: S.Top = value; break; case Option.Sounds: S.Sounds = Sounds.On = value; if (value) { Sounds.Asked(); Sounds.Play("beep_happy"); } break; case Option.Autostart: Autostart = value; break; case Option.NoteSound: S.Notes.Sound = value; if (value) Chime.Ring(); break; case Option.NoteEarly: S.Notes.Early = value; break; case Option.NoteQuiet: S.Notes.Quiet = value; break; case Option.Spheres: S.Favourites.Spheres = value; break; case Option.BirthEarly: S.Notes.BirthEarly = value; z.Notes.Store.Tend(true); break; case Option.BirthFeast: S.Notes.BirthFeast = value; break; }
                 foreach (var p in z.pets.Values) p.Obey();
             }
         }
@@ -207,6 +207,14 @@ internal sealed class Zoo : IDisposable
             if (ready is not null) { var p = l[0]; moment = () => ui.BeginInvoke(() => ready(p.Lamp())); var late = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(6) }; late.Tick += (_, _) => { late.Stop(); ready(p.Lamp()); }; late.Start(); } // whatever happens to the scene, the card comes
             foreach (var p in l) p.Do(m => m.Work(c, at is { } a ? new Vector2((float)a.X, (float)a.Y) : null, moment)); return true;
         }
+        public bool Party(string name, int age, Action? over) => z.Party(name, age, over);
+    }
+    // ---- the party for a birthday
+    private System.Windows.Threading.DispatcherTimer? party;
+    private bool Party(string name, int age, Action? over)
+    {
+        if (leaving || Hidden || !Company.Layer || wish is not null || Crew.Now is { Kind: Duo.Feast or Duo.Party }) return false; Crew.Guest = (name, age); Play(nameof(Duo.Party), false); party?.Stop(); double since = Crew.Clock();
+        party = new() { Interval = TimeSpan.FromSeconds(.5) }; party.Tick += (o, _) => { if (leaving) { ((System.Windows.Threading.DispatcherTimer)o!).Stop(); return; } if ((wish is not null || Crew.Now is { Kind: Duo.Party }) && Crew.Clock() - since < 150) return; ((System.Windows.Threading.DispatcherTimer)o!).Stop(); over?.Invoke(); }; party.Start(); return true;
     }
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     /// <summary>Off until the person turns it on in the menu.</summary>

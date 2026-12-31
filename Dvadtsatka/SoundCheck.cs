@@ -33,7 +33,7 @@ internal static class SoundCheck
             m = New(k, 16); int count = 0; Sounds.Heard = []; for (int i = 0; i < 60 * 240; i++) m.Step(1 / 60f, mouse + new Vector2(200 * MathF.Sin(i * .01f), 0)); count = Sounds.Heard.Count; Sounds.Heard = null; Say(count < 420, $"{who[k]}: four minutes by itself, {count} sounds");
         }
         { var m = (Brain)New(0, 21); Hear("robot rolls the die", 4.5f, t => { if (t == 0) m.Roll(); m.Step(1 / 60f, mouse); }, 2); }
-        foreach (var (kind, _, len, _, cast) in Company.Book) { if (kind is Duo.Snow or Duo.Feast) continue; var s = new Scene2(3, who: cast); if (!s.Ask(kind, mouse)) { Say(false, kind + " does not begin"); continue; } double t0 = s.Crew.Now!.T0!.Value; Hear("together " + kind, len + .3f, _ => s.Step(mouse)); }
+        foreach (var (kind, _, len, _, cast) in Company.Book) { if (kind is Duo.Snow or Duo.Feast or Duo.Party) continue; var s = new Scene2(3, who: cast); if (!s.Ask(kind, mouse)) { Say(false, kind + " does not begin"); continue; } double t0 = s.Crew.Now!.T0!.Value; Hear("together " + kind, len + .3f, _ => s.Step(mouse)); }
         log.WriteLine("never used here: " + string.Join(" ", names.Where(n => !used.Contains(n)))); return bad;
     }
 }

@@ -14,7 +14,8 @@ internal interface IPetHands
     bool Hidden { get; } /// <summary>The body of a pet on the screen, in pixels; null when it is not there.</summary>
     Rect? Where(string kind); /// <summary>Where its light comes from: the box of the rover, the hand of Navigator, the face of the robot.</summary>
     Point? Lamp(string kind); /// <summary>Does it, if the one who can is here. ready is called when the moment for the card has come, with the place of the light. False: nobody can do it now.</summary>
-    bool Do(Chore c, Point? at = null, Action<Point>? ready = null); bool Autostart { get; set; }
+    bool Do(Chore c, Point? at = null, Action<Point>? ready = null); /// <summary>The pets give a party for somebody: a cake, balloons, the name in lights. over is called when it is over. False: it cannot be given now.</summary>
+    bool Party(string name, int age, Action? over); bool Autostart { get; set; }
 }
 
 /// <summary>Everything about notes that is on the screen: the card one writes on, the pinned cards, the reminder, the box of the rover. Lives on the main thread.</summary>
@@ -27,7 +28,7 @@ internal sealed class NoteDesk : IDisposable
 
     public NoteDesk(NoteSettings set, IPetHands hands, NoteStore? store = null, bool live = true)
     {
-        Set = set; pets = hands; Store = store ?? new NoteStore(); this.live = live; Ringer = new(Store, set); Ringer.Say += Say; Ringer.Soon += _ => pets.Do(Chore.Soon); Ringer.Over += () => { if (Due is { Closing: false } d) d.Close(); }; Store.Changed += Sync; awake = Store.Now; if (!live) return;
+        Set = set; pets = hands; Store = store ?? new NoteStore(); this.live = live; Ringer = new(Store, set); Ringer.Say += Say; Ringer.Soon += _ => pets.Do(Chore.Soon); Ringer.Over += () => { if (Due is { Closing: false } d) d.Close(); }; Store.Changed += Sync; Store.Early = () => set.BirthEarly; awake = Store.Now; if (!live) return;
         clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(.5) }; clock.Tick += (_, _) => Beat(); clock.Start();
     }
     /// <summary>At the start: the pinned cards take their places again.</summary>
@@ -39,7 +40,7 @@ internal sealed class NoteDesk : IDisposable
     // ---------------------------------------------------------------- twice a second
     private void Beat()
     {
-        foreach (var p in All.ToArray()) if (p.Handle != 0) p.Aside(Native.FullScreen(p.Handle) && p.Handle != Native.Foreground); bool busy = Native.FullScreen(Handle()); Ringer.Tick(busy); Store.SweepDaily(); Taken_ = [.. All.Where(p => p.Handle != 0 && !p.Away).Select(p => p.Pixels)];
+        foreach (var p in All.ToArray()) if (p.Handle != 0) p.Aside(Native.FullScreen(p.Handle) && p.Handle != Native.Foreground); bool busy = Native.FullScreen(Handle()); Store.Tend(); Ringer.Tick(busy); Store.SweepDaily(); Taken_ = [.. All.Where(p => p.Handle != 0 && !p.Away).Select(p => p.Pixels)];
         // cards that lie on the desktop: when the desktop itself comes to the front (Win + D), they come with it
         var low = pinned.Where(c => c.Note.Low && c.Handle != 0).ToArray(); if (low.Length > 0) { bool up = Native.DesktopInFront; if (up != lowUp) { lowUp = up; foreach (var c in low) if (!c.IsKeyboardFocusWithin) c.Level(up); } }
         if (++beats % 120 == 0 && !busy && !Set.Hush(Now) && Now - awake > TimeSpan.FromMinutes(20) && Due is null && Asking is null && Writing_ is null && Store.Forgotten() is { } old) Forgotten(old);
@@ -60,15 +61,15 @@ internal sealed class NoteDesk : IDisposable
 
     // ---------------------------------------------------------------- writing
     /// <summary>A new note. What was not finished last time is still there.</summary>
-    public NoteCard New(string? words = null, IReadOnlyList<NoteLink>? links = null)
+    public NoteCard New(string? words = null, IReadOnlyList<NoteLink>? links = null, bool birth = false)
     {
-        if (Writing_ is { Closing: false, Mode: CardMode.New } w && words is null && links is null) { w.Activate(); return w; } Remember(); Writing_?.Close(); var h = Helper(); var at = Above(h, NoteCard.Wide, 80); var c = new NoteCard(this, new Note { Text = words ?? (links is null ? Store.Draft : ""), Links = [.. links ?? []] }, CardMode.New, at.Item3); Put(c, at, true); Writing_ = c; if (h is not null) pets.Do(Chore.Hold, Middle_(c)); return c;
+        if (Writing_ is { Closing: false, Mode: CardMode.New } w && !birth && words is null && links is null) { w.Activate(); return w; } Remember(); Writing_?.Close(); var h = Helper(); var at = Above(h, NoteCard.Wide, 80); var c = new NoteCard(this, new Note { Text = words ?? (links is null && !birth ? Store.Draft : ""), Links = [.. links ?? []], Birth = birth, Glow = birth ? Glow.Rose : Glow.Ice }, CardMode.New, at.Item3); Put(c, at, true); Writing_ = c; if (h is not null) pets.Do(Chore.Hold, Middle_(c)); return c;
     }
     private static Point Middle_(Pane c) { var p = c.Pixels; return new(p.X + p.Width / 2, p.Bottom); }
     /// <summary>From what lies in the clipboard: words, an address, files.</summary>
     public NoteCard FromClipboard() { var (t, f) = live ? Board.Things() : (Board.Text(), null); var (text, links) = Sort(t, f); return text.Length > 0 || links.Count > 0 ? New(text, links) : New(); }
     /// <summary>Dropped on the rover: into the box at once.</summary>
-    public Note? Drop(string? text, IReadOnlyList<string>? files) { var (t, l) = Sort(text, files); if (t.Length == 0 && l.Count == 0) return null; var n = Store.Add(new Note { Text = t, Links = l }); pets.Do(Chore.Take); return n; }
+    public Note? Drop(string? text, IReadOnlyList<string>? files) { var (t, l) = Sort(text, files); if (t.Length == 0 && l.Count == 0) return null; var n = new Note { Text = t, Links = l }; if (l.Count == 0 && Birthdays.Read(t, Now) is { } f) { (n.Text, n.Due, n.Repeat, n.Birth, n.Born, n.Glow) = (Birthdays.Full(Note.Tidy(NoteDates.Without(t, f))), f.At, f.Repeat, true, f.Born, Glow.Rose); } Store.Add(n); pets.Do(Chore.Take); return n; }
     /// <summary>Only an address: a link. Files: links with their names. The rest is text.</summary>
     internal static (string Text, List<NoteLink> Links) Sort(string? text, IReadOnlyList<string>? files)
     {
@@ -109,12 +110,17 @@ internal sealed class NoteDesk : IDisposable
     {
         switch (how)
         {
+            case Call.Bring when Set.BirthFeast && n.Feasted != Now.Year && Birthdays.Today(n, Now): n.Feasted = Now.Year; Store.Mark(n); if (!Party(n, () => { if (Ringer.Current == n && Due?.Note != n) Say(n, Call.Bring); })) goto case Call.Bring; break; // first the party, then the card
             case Call.Bring: if (Set.Sound) Chime.Ring(); if (Due is { Closing: false } d && d.Note == n) { d.Ring(10); break; } bool came = false; void Come(Point light) { if (came || Ringer.Current != n) return; came = true; Bring(n, light); } if (!pets.Do(Chore.Bring, Cursor, Come)) Come(new(double.NaN, 0)); break;
             case Call.Wave: Due?.Ring(6); pets.Do(Chore.Wave, Due is { } w ? Middle_(w) : null); break; case Call.Point: Due?.Ring(6); pets.Do(Chore.Point, Due is { } q ? Middle_(q) : null); break;
             case Call.Rest: if (Due is null || Due.Note != n) Bring(n, null); break;
         }
         foreach (var c in pinned) if (c.Note == n) c.Ring(8);
     }
+    /// <summary>The party for the one this note is about.</summary>
+    public bool Party(Note n, Action? over) => pets.Party(Birthdays.Person(n.Text), Birthdays.Age(n), over);
+    /// <summary>Whose birthday is today.</summary>
+    public Note? Feast => Store.Notes.FirstOrDefault(n => n.Live && Birthdays.Today(n, Now)) ?? Store.Notes.FirstOrDefault(n => n.Binned is null && n.Birth && n.Feasted == Now.Year && n.Due is { } d && d.AddYears(-1).Date == Now.Date);
     private void Bring(Note n, Point? light)
     {
         if (Due is { Closing: false } old) { if (old.Note == n) { old.Ring(10); return; } old.Close(); } string? who = pets.Where("rover") is not null ? "rover" : Helper(); bool loud = light is not null; var at = who is not null && Near(who) ? Above(who, NoteCard.DueWide, 100) : Corner(NoteCard.DueWide, 100); if (light is { } l && !double.IsNaN(l.X)) at.Light = new(l.X / at.Scale, l.Y / at.Scale); if (!loud) at.Light = null;

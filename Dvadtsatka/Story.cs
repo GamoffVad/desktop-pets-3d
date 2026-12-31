@@ -5,7 +5,7 @@ namespace Dvadtsatka;
 /// The New Year story: what is in the air and on the ground at every moment of it. Lengths are centimetres of the rover, counted from the place where it stands: x to the side of the robot (Side), z up.
 /// The moments are shared with the acting in FeastParts.cs, so the hands and the things meet. Snowballs only: the same clock, cut after the fight.
 /// </summary>
-internal sealed class Story
+internal sealed partial class Story
 {
     internal const float Long = 99, Fight = 34, TreeX = -102, TreeY = 12, NavX = 178, HomeX = 98, Ground = 4; private const float High = 112;
     /// <summary>When a ball leaves a hand, how long it flies, from whom to whom (0 robot, 1 Navigator, 2 rover), does it hit.</summary>
@@ -36,7 +36,7 @@ internal sealed class Story
     /// <summary>What falls on a pet at this moment; z: how high above the snow the zero of its own centimetres is.</summary>
     internal static SceneLight Light(Duet d, Seen o, Seen c, float t, float z = 0)
     {
-        if (d.Kind != Duo.Feast) return default; float s = d.Side, k = c.Px / o.Px, x = (o.At.X - d.Meet) / c.Px, lit = Lit(t) * (t < Burning ? .5f + .5f * Hash(MathF.Floor(t * 13)) : 1) * (1 - Smooth(Long - 2.2f, Long - .3f, t)), veil = Smooth(66.6f, 69.2f, t) * (1 - Smooth(90.5f, 93.5f, t)); Vector3 sky = default, from = new(0, -.4f, 1); float most = 0;
+        if (d.Kind == Duo.Party) return PartyLight(d, o, c, t, z); if (d.Kind != Duo.Feast) return default; float s = d.Side, k = c.Px / o.Px, x = (o.At.X - d.Meet) / c.Px, lit = Lit(t) * (t < Burning ? .5f + .5f * Hash(MathF.Floor(t * 13)) : 1) * (1 - Smooth(Long - 2.2f, Long - .3f, t)), veil = Smooth(66.6f, 69.2f, t) * (1 - Smooth(90.5f, 93.5f, t)); Vector3 sky = default, from = new(0, -.4f, 1); float most = 0;
         foreach (var q in Shells) { float b = t - q.At - Climb; if (b is < 0 or > 1.8f || q.Kind.StartsWith("words")) continue; var add = (q.A + q.B) * .5f * MathF.Exp(-b * 2.6f) * MathF.Min(1, .25f + b * 9); sky += add; if (add.Length() > most) { most = add.Length(); from = Vector3.Normalize(new(q.X * 260 - x, -90, q.Y * 330)); } } foreach (var (at, _, _) in Pops) if (t >= at && t < at + .5f) sky += new Vector3(1.2f, .85f, .4f) * MathF.Exp(-(t - at) * 11);
         float tw = MathF.Sin(t * 1.9f), star = t < Burning ? 0 : 1 + .8f * MathF.Exp(-(t - Burning) * 1.8f); return new(.26f * veil + .16f * lit, sky * .55f, from, (new Vector3(1.50f + .12f * tw, 1.0f, .60f - .10f * tw) * lit + new Vector3(.5f, .3f, .09f) * star * lit) * .62f, new Vector3((TreeX * s - x) * k, 10 * k, (Ground + 52 * Grow(t).H) * k - z * k));
     }
@@ -45,19 +45,21 @@ internal sealed class Story
     /// <summary>The middle of the robot's picture.</summary>
     internal static Vector2 Fly(Duet d, Seen c, float t, float u, float top)
     {
-        float q = c.Px, home = 112 * u / q; float Z(float h) => float.IsNaN(h) ? home : h + 71 * u / q; Vector2 At(float x, float z) => new(d.Meet + x * d.Side * q, Math.Max(top, c.At.Y + c.Feet - z * q)); if (t <= Way[0].T || t >= Way[^1].T) { float up = 46 * u / q * In(t, 20.7f, 22, .35f); return At(HomeX - (t is > 14 and < 30 ? 0 : 0), home + up); }
+        bool party = d.Kind == Duo.Party; var Way = party ? Carry : Story.Way;
+        float q = c.Px, home = 112 * u / q; float Z(float h) => float.IsNaN(h) ? home : h + 71 * u / q; Vector2 At(float x, float z) => new(d.Meet + x * d.Side * q, Math.Max(top, c.At.Y + c.Feet - z * q)); if (t <= Way[0].T || t >= Way[^1].T) { float up = party ? PartyHop(t) * u / q : 46 * u / q * In(t, 20.7f, 22, .35f); return At(HomeX - (t is > 14 and < 30 ? 0 : 0), home + up); }
         int i = 0; while (t > Way[i + 1].T) i++; var (a, b) = (Way[i], Way[i + 1]); float k = Smooth(a.T, b.T, t), za = Z(a.H), zb = Z(b.H), arc = MathF.Abs(a.X - b.X) > 60 && (float.IsNaN(a.H) || float.IsNaN(b.H)) ? 60 : 0; return At(a.X + (b.X - a.X) * k, za + (zb - za) * k + arc * 4 * k * (1 - k));
     }
 
     // ---------------------------------------------------------------- the picture of one moment
     /// <summary>A sound of the story: its name, from the left (-1) to the right (1), how loud.</summary>
     public Action<string, float, float>? Noise; private float was = -1; private readonly Vector2[] from = new Vector2[16], hung = new Vector2[16]; private Vector3 grabbed; private readonly Vector4[] balls, glass, lamps; private readonly float[] climb; private static readonly string[] Shapes = ["mirror", "drop", "facet", "icicle"];
-    public Story(FeastRenderer r) { balls = r.Balls; climb = r.Climb; glass = r.Glass; lamps = r.LampsAt; } public void Again() { was = -1; Array.Clear(from); }
+    private readonly FeastRenderer paint; public Story(FeastRenderer r) { paint = r; balls = r.Balls; climb = r.Climb; glass = r.Glass; lamps = r.LampsAt; } public void Again() { was = -1; Array.Clear(from); spelt = null; }
     private static Matrix4x4 Put(Vector3 p, float size = 1, float tilt = 0, float turn = 0) => Matrix4x4.CreateScale(size) * Matrix4x4.CreateRotationZ(turn) * Matrix4x4.CreateRotationY(tilt) * Matrix4x4.CreateTranslation(p);
 
     /// <param name="corner">Upper left corner of the picture on the screen.</param>
     public void Fill(Air a, Duet d, float t, Seen r, Seen v, Seen c, double now, Vector2 corner, int w, int h, float scale)
     {
+        if (d.Kind == Duo.Party) { PartyFill(a, d, t, r, v, c, now, corner, w, h, scale); return; }
         bool full = d.Kind == Duo.Feast; float end = full ? Long : Fight; int s = d.Side; float q = c.Px, u = r.Px; a.Clear(); a.Time = t; a.Q = q; a.Scale = scale; a.X = d.Meet - corner.X; a.Y = c.At.Y + c.Feet - corner.Y; a.FallFrom = 0; a.FallTo = end - 3; a.Middle = s * (HomeX - NavX) / 2; a.Half = (NavX + HomeX) / 2 + 82; bool Now(float x) => was < x && t >= x; void Sound(string n, float x = 0, float loud = 1) => Noise?.Invoke(n, x, loud);
         Vector2 L(Seen o, Vector2 p) => o.Where(now) + p - corner; Vector3 W(Vector2 p, float y = -34) => a.From(p, y); float Pan(Vector2 p) => Math.Clamp((p.X - a.X) / (w * .5f), -1, 1); Vector2 Hand(Seen o, int side) => L(o, side < 0 ? o.HandL : o.HandR); int near(Seen o) => o == r ? -s : s; // the hand that is turned to the middle
         a.Fall = (full ? 1.6f * Smooth(0, 5, t) - .6f * Smooth(14, 17, t) - .55f * Smooth(66, 69, t) + .45f * Smooth(89, 92, t) : 1.5f * Smooth(0, 4, t)); a.Drift = 1.6f * Smooth(2.5f, 9, t) + 4.6f * Smooth(6, 19, t) + (full ? 1.3f * Smooth(28, 60, t) : 0); a.Fade = 1 - Smooth(end - 1.6f, end - .1f, t); a.Drift *= 1 - .5f * Smooth(end - 3, end, t); a.Veil = full ? .85f * Smooth(66.6f, 69.2f, t) * (1 - Smooth(90.5f, 93.5f, t)) : 0;

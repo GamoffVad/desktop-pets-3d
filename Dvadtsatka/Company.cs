@@ -7,7 +7,7 @@ internal readonly record struct Bubble(float X, float Y, float R);
 /// <summary>A collision as one of the two feels it: how fast they met (its own centimetres a second) and where the push comes from (points from the other to me).</summary>
 internal readonly record struct Knock(float Speed, Vector2 From);
 /// <summary>What two pets can play together.</summary>
-internal enum Duo { Hello, Five, Dance, Ball, Chase, Ride, Secret, Die, /* with the rover */ Stowaway, Surf, Flag, Lights, Knock, Taxi, Hat, Spot, Push, Race, Toss, Band, Photo, Train, Banter, Leaf, Sticker, /* winter: all three, with a layer of its own for the snow */ Snow, Feast }
+internal enum Duo { Hello, Five, Dance, Ball, Chase, Ride, Secret, Die, /* with the rover */ Stowaway, Surf, Flag, Lights, Knock, Taxi, Hat, Spot, Push, Race, Toss, Band, Photo, Train, Banter, Leaf, Sticker, /* winter: all three, with a layer of its own for the snow */ Snow, Feast, /* a birthday: a cake, balloons and the name in lights */ Party }
 
 /// <summary>What a pet shows the others: made after every step of its own and never changed afterwards. Head, Top and the hands are counted from the middle of the picture; HandL is the one on the left of the screen.</summary>
 internal sealed record Seen
@@ -20,7 +20,7 @@ internal sealed record Seen
 /// <summary>One common scene. A is the robot, B is Navigator, C is the rover; who does not play is null. All read the same clock, so their moves fit together.</summary>
 internal sealed class Duet
 {
-    public WinterLayout? Layout;
+    public WinterLayout? Layout; /* whose birthday it is, how old; 0: nobody knows */ public (string Name, int Age) Guest = ("", 0);
     public required Duo Kind; public Mind? A, B, C; public required Mind[] Cast; public double Born; public double? T0; public volatile bool Over; public bool Asked; public int Seed; public readonly bool[] Ready = new bool[3]; /// <summary>Those who stood in the way and look on now: the players pass before or behind them.</summary>
     public readonly HashSet<Mind> Past = [];
     /// <summary>Without the rover: Side tells where the robot is, seen from Navigator (1 right, -1 left), Meet is Navigator's place, Gap the way between them. With it: Meet is the place of the rover, Side tells where the joker is, seen from the rover (with three: the robot, Navigator is opposite), Dir the way it drives, Away where it gets, Gap and GapB how far the robot and Navigator are.</summary>
@@ -40,7 +40,7 @@ internal sealed class Company
         (Duo.Hello, "Привет", 3.8f, 1, "AB"), (Duo.Five, "Дай пять", 3.4f, 1.3f, "AB"), (Duo.Dance, "Танец", 10.4f, 1.2f, "AB"), (Duo.Ball, "Мячик", 8.4f, 1.3f, "AB"), (Duo.Chase, "Догонялки", 9.6f, 1.2f, "AB"), (Duo.Ride, "Верхом", 12, 1.2f, "AB"), (Duo.Secret, "Секрет", 6.4f, 1, "AB"), (Duo.Die, "Кубик", 6.8f, 1, "AB"),
         (Duo.Stowaway, "Заяц", 14.8f, 2, "AC"), (Duo.Surf, "Сёрфинг", 13, 1.8f, "AC"), (Duo.Flag, "Флажок", 11.6f, 2, "AC"), (Duo.Lights, "Светофор", 13, 1.8f, "AC"), (Duo.Knock, "Тук-тук", 12.2f, 2, "AC"), (Duo.Leaf, "Листок", 11.4f, 2, "AC"),
         (Duo.Taxi, "Такси", 14.8f, 2, "BC"), (Duo.Hat, "Шляпа", 11.6f, 2, "BC"), (Duo.Spot, "Пятно", 11, 2, "BC"), (Duo.Push, "Толкач", 12.4f, 1.8f, "BC"), (Duo.Race, "Гонка", 15, 1.6f, "BC"), (Duo.Banter, "Подколы", 5.8f, 3, "BC"), (Duo.Sticker, "Записка", 12.6f, 2, "BC"),
-        (Duo.Toss, "Собачка", 12.6f, 2.4f, "ABC"), (Duo.Band, "Концерт", 12.6f, 2, "ABC"), (Duo.Photo, "Фото", 11.2f, 2.2f, "ABC"), (Duo.Train, "Паровозик", 13, 2, "ABC"), (Duo.Snow, "Снежки", Story.Fight, 0, "ABC"), (Duo.Feast, "Новый год", Story.Long, 0, "ABC"),
+        (Duo.Toss, "Собачка", 12.6f, 2.4f, "ABC"), (Duo.Band, "Концерт", 12.6f, 2, "ABC"), (Duo.Photo, "Фото", 11.2f, 2.2f, "ABC"), (Duo.Train, "Паровозик", 13, 2, "ABC"), (Duo.Snow, "Снежки", Story.Fight, 0, "ABC"), (Duo.Feast, "Новый год", Story.Long, 0, "ABC"), (Duo.Party, "День рождения", Story.PartyLong, 0, "ABC"),
     ];
     /// <summary>What the menu of a pet offers: the common scenes it plays in, when everybody they need is here.</summary>
     internal static IReadOnlyList<(string Id, string Name)> Menu(string kind, Func<string, bool> here) { static string Id(char c) => c switch { 'A' => "robot", 'B' => "navigator", _ => "rover" }; return [.. Book.Where(b => (Layer || b.Weight > 0) && (b.Weight == 0 || b.Cast.All(c => here(Id(c)))) && (!here(kind) || b.Cast.Any(c => Id(c) == kind))).Select(b => (b.Kind.ToString(), b.Name))]; }
@@ -48,7 +48,7 @@ internal sealed class Company
     private const double Old = 1.6; /* a pet whose thread was held up for a moment is still there; one that goes away says so (Leave) */ private sealed class Slot { public Seen? Seen; public Vector2 Shift, Kick; public readonly List<Knock> Hits = []; public readonly List<(string What, Seen Who)> News = []; public string Was = ""; public double Typed = -99; }
     private readonly object gate = new(); private readonly Dictionary<Mind, Slot> slots = []; private readonly Random rnd; private readonly Queue<Duo> recent = new(); private volatile Duet? duet; /// <summary>Those who played in one place a moment ago: they slide apart slowly.</summary>
     private readonly HashSet<(Mind, Mind)> apart = []; private int seats; private double squeezed; private double next = 9, pairCool; internal int Knocks; internal float Deepest;
-    public Func<double> Clock; public volatile bool Together = true, /* there is snow: they may throw it */ Winter; /// <summary>The layer for snow and fire can be shown.</summary>
+    public (string Name, int Age) Guest = ("", 0); public Func<double> Clock; public volatile bool Together = true, /* there is snow: they may throw it */ Winter; /// <summary>The layer for snow and fire can be shown.</summary>
     internal volatile bool WinterReady = true; // no separate render thread in the windowless tests
     internal static volatile bool Layer = true; internal Duet? Now => duet;
     public Company(int seed = 0, Func<double>? clock = null) { rnd = seed == 0 ? new() : new(seed); var w = Stopwatch.StartNew(); Clock = clock ?? (() => w.Elapsed.TotalSeconds); }
@@ -142,7 +142,7 @@ internal sealed class Company
             foreach (var m in d.Cast) if (Now_(m, now) is not { } s || now - d.Born > .5 && s.State != "Together") { End(true); return; }
             if (d.T0 is not { } t)
             {
-                bool winter = d.Kind is Duo.Feast or Duo.Snow;
+                bool winter = d.Kind is Duo.Feast or Duo.Snow or Duo.Party;
                 if (winter && !Layer) { End(true); return; }
                 if (d.Cast.All(m => d.Ready[Role(m)]))
                 {
@@ -177,7 +177,7 @@ internal sealed class Company
         var c = see[2]!; var r = cast.Contains('A') ? see[0] : null; var v = cast.Contains('B') ? see[1] : null; if (r is not null && r.Area != c.Area || v is not null && (v.Area != c.Area || !v.Leaps && MathF.Abs(v.At.Y + v.Feet - c.At.Y - c.Feet) > 6)) return null; float side_ = 54 * c.Px, hr = r is null ? 0 : 80 * r.Px, hv = v is null ? 0 : 49 * v.Px, gr = r is null ? 0 : 44 * c.Px + 54 * r.Px, gb = v is null ? 0 : 52 * c.Px + 36 * v.Px;
         if (r is not null && k is Duo.Stowaway or Duo.Knock && r!.Px > .74f * c.Px || k is Duo.Surf && r!.Px > 1.1f * c.Px || k is Duo.Taxi && v!.Px > 1.4f * c.Px || k is Duo.Toss or Duo.Hat && Math.Max(gr, gb) > 106 * c.Px) return null; // too large for the box, the lid or the picture
         if (k is Duo.Surf or Duo.Lights or Duo.Taxi or Duo.Stowaway or Duo.Leaf && c.At.Y + c.Feet - c.Area.T < 78 * c.Px + 190 * (r?.Px ?? v!.Px * .7f)) return null; if (k == Duo.Banter) return MathF.Abs(v!.At.X - c.At.X) < 700 * c.Px ? (v.At.X >= c.At.X ? 1 : -1, 1, c.At.X, 0, 0, MathF.Abs(v.At.X - c.At.X), 0, 0) : null;
-        float lo = Math.Max(c.Area.L, c.Floor.L - side_), hi = Math.Min(c.Area.R, c.Floor.R + side_); int now = r is not null && v is not null ? r.At.X >= v.At.X ? 1 : -1 : (r ?? v)!.At.X >= c.At.X ? 1 : -1, wide = hi - c.At.X > c.At.X - lo ? 1 : -1; if (k == Duo.Train) gr = gb + 34 * v!.Px + 54 * r!.Px; bool snow = k is Duo.Snow or Duo.Feast; if (snow) { gb = Story.NavX * c.Px; gr = Story.HomeX * c.Px; if (r!.Px > 1.15f * c.Px || r.Px < .28f * c.Px || v!.Px > 1.7f * c.Px || v.Px < .45f * c.Px || c.At.Y + c.Feet - c.Area.T < 250 * c.Px + 74 * r.Px) return null; }
+        float lo = Math.Max(c.Area.L, c.Floor.L - side_), hi = Math.Min(c.Area.R, c.Floor.R + side_); int now = r is not null && v is not null ? r.At.X >= v.At.X ? 1 : -1 : (r ?? v)!.At.X >= c.At.X ? 1 : -1, wide = hi - c.At.X > c.At.X - lo ? 1 : -1; if (k == Duo.Train) gr = gb + 34 * v!.Px + 54 * r!.Px; bool snow = k is Duo.Snow or Duo.Feast or Duo.Party; if (snow) { gb = Story.NavX * c.Px; gr = Story.HomeX * c.Px; if (r!.Px > 1.15f * c.Px || r.Px < .28f * c.Px || v!.Px > 1.7f * c.Px || v.Px < .45f * c.Px || c.At.Y + c.Feet - c.Area.T < 250 * c.Px + 74 * r.Px) return null; }
         foreach (float big in new[] { 1, .8f, .6f }) foreach (int turn in new[] { 1, -1 }) foreach (int other in new[] { 1, -1 })
         {
             if (big < 1 && k is not (Duo.Surf or Duo.Taxi or Duo.Train or Duo.Race)) continue; int side = k == Duo.Flag ? -1 : now * other, dir = wide * turn; if (k == Duo.Flag && other < 0) continue; if (k is Duo.Race) dir = side; if (k == Duo.Train) side = -dir; if (k is Duo.Push) dir = -side; if (k == Duo.Lights) dir = side;
@@ -194,7 +194,7 @@ internal sealed class Company
         {
             bool resizing = duet?.Layout is not null;
             End(false); double now = Clock(); var x = Book.First(b => b.Kind == k); var see = new Seen?[3]; for (int i = 0; i < 3; i++) if (Who(i) is { } m) see[i] = slots[m].Seen; if (x.Cast.Any(q => see[q - 'A'] is null)) return false;
-            if (k is Duo.Feast or Duo.Snow)
+            if (k is Duo.Feast or Duo.Snow or Duo.Party)
             {
                 if (!Layer || see.Any(s => s!.Dragged)) return false;
                 WinterLayout? layout = null;
@@ -214,7 +214,7 @@ internal sealed class Company
         recent.Enqueue(k); while (recent.Count > (slots.Count > 2 ? 9 : 4)) recent.Dequeue(); Mind? a = cast.Contains('A') ? Who(0) : null, b = cast.Contains('B') ? Who(1) : null, c = cast.Contains('C') ? Who(2) : null; Mind[] all = [.. new[] { a, b, c }.OfType<Mind>()]; float length = Book.First(x => x.Kind == k).Length, from, to;
         if (c is not null)
         {
-            if (Stage_(k, cast, see, asked) is not { } p) return; from = p.L; to = p.R; duet = new() { Kind = k, A = a, B = b, C = c, Cast = all, Born = now, Layout = layout, Side = p.Side, Dir = p.Dir, Meet = p.Meet, Away = p.Meet + p.Far, Gap = p.Gap, GapB = p.GapB, Length = length, Asked = asked, Seed = rnd.Next(1000), Front = k switch { Duo.Stowaway or Duo.Surf or Duo.Flag or Duo.Lights or Duo.Leaf or Duo.Feast or Duo.Snow => a, Duo.Taxi or Duo.Spot or Duo.Push or Duo.Sticker => b, Duo.Banter => null, _ => c } };
+            if (Stage_(k, cast, see, asked) is not { } p) return; from = p.L; to = p.R; duet = new() { Kind = k, A = a, B = b, C = c, Cast = all, Born = now, Layout = layout, Guest = Guest, Side = p.Side, Dir = p.Dir, Meet = p.Meet, Away = p.Meet + p.Far, Gap = p.Gap, GapB = p.GapB, Length = length, Asked = asked, Seed = rnd.Next(1000), Front = k switch { Duo.Stowaway or Duo.Surf or Duo.Flag or Duo.Lights or Duo.Leaf or Duo.Feast or Duo.Snow or Duo.Party => a, Duo.Taxi or Duo.Spot or Duo.Push or Duo.Sticker => b, Duo.Banter => null, _ => c } };
         }
         else
         {

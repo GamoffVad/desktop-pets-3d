@@ -4,8 +4,8 @@
 102 RCDATA "setup8.exe"
 
 1 VERSIONINFO
-FILEVERSION 1,7,0,0
-PRODUCTVERSION 1,7,0,0
+FILEVERSION 1,8,0,0
+PRODUCTVERSION 1,8,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0
 FILEOS 0x40004L
@@ -18,9 +18,9 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "Desktop Pets 3D Setup (Windows 7 to 11 x64)\0"
             VALUE "ProductName", "Desktop Pets 3D\0"
-            VALUE "OriginalFilename", "Ustanovka_pitomcev_1.7.0_x64.exe\0"
-            VALUE "FileVersion", "1.7.0.0\0"
-            VALUE "ProductVersion", "1.7.0\0"
+            VALUE "OriginalFilename", "Ustanovka_pitomcev_1.8.0_x64.exe\0"
+            VALUE "FileVersion", "1.8.0.0\0"
+            VALUE "ProductVersion", "1.8.0\0"
         END
     END
     BLOCK "VarFileInfo"

@@ -62,7 +62,7 @@ internal sealed partial class RoverBrain
         float len = t1 - t0, s = Math.Clamp((at - t0) / len, 0, 1), k, v; if (!hard) { k = s * s * (3 - 2 * s); v = 6 * s * (1 - s) / len; } else { const float a = .28f, c = 1 / (1 - a / 2); k = s < a ? c * s * s / (2 * a) : c * (s - a / 2); v = s is <= 0 or >= 1 ? 0 : s < a ? c * s / a / len : c / len; }
         Track(from + (to - from) * k, (to - from) * v); if (s is > 0 and < 1) { b.StripMode = Strip.Waves; b.StripPhase = -at * 7; b.Rev = 1.5f; }
     }
-    private static float StartYaw(Duet d) => d.Kind switch { Duo.Stowaway or Duo.Leaf or Duo.Sticker => -d.Side * 74, Duo.Knock => -d.Side * 62, Duo.Hat => -d.Side * 60, Duo.Banter => d.Side * 60, Duo.Photo => d.Side * 44, Duo.Flag => -d.Side * 34, Duo.Band => 34, Duo.Surf or Duo.Push or Duo.Train => d.Dir * 76, Duo.Lights => d.Side * 40, Duo.Taxi => d.Dir * 30, Duo.Race => d.Dir * 40, Duo.Spot => d.Side * 60, Duo.Feast or Duo.Snow => d.Side * 24, _ => d.Side * 38 };
+    private static float StartYaw(Duet d) => d.Kind switch { Duo.Stowaway or Duo.Leaf or Duo.Sticker => -d.Side * 74, Duo.Knock => -d.Side * 62, Duo.Hat => -d.Side * 60, Duo.Banter => d.Side * 60, Duo.Photo => d.Side * 44, Duo.Flag => -d.Side * 34, Duo.Band => 34, Duo.Surf or Duo.Push or Duo.Train => d.Dir * 76, Duo.Lights => d.Side * 40, Duo.Taxi => d.Dir * 30, Duo.Race => d.Dir * 40, Duo.Spot => d.Side * 60, Duo.Feast or Duo.Snow or Duo.Party => d.Side * 24, _ => d.Side * 38 };
 
     private void Together(float dt)
     {
@@ -70,7 +70,7 @@ internal sealed partial class RoverBrain
         double now = Crew.Clock(); float t = d.T0 is { } z ? (float)(now - z) : -1; if (t >= d.Length) { EndScene(); return; } still = Math.Min(still, 20); idleFor = 0; at = Math.Max(0, t); was = duoWas; duoWas = t < 0 ? -1 : t; int s = d.Side, f = d.Dir; var him = See(joker, joker.Head); b.LookAt = him; b.Smile = .1f; b.Open = .95f; b.TurnPace = 150;
         if (t < 0) { if (!walking) { b.Unwind(StartYaw(d)); b.Face = StartYaw(d); if (MathF.Abs(Position.X - d.Meet) > 14 * Px) Walk(d.Meet, 90); else Track(d.Meet); } d.Ready[2] = !walking && MathF.Abs(Velocity.X) < 12 * Px && MathF.Abs(Position.X - d.Meet) < 5 * Px && MathF.Abs(b.Yaw - StartYaw(d)) < 8; return; }
         walking = false; Track(d.Meet); b.Face = StartYaw(d);
-        if (d.Kind is Duo.Feast or Duo.Snow) { Feast(d, s, joker, second!); return; }
+        if (d.Kind is Duo.Feast or Duo.Snow or Duo.Party) { if (d.Kind == Duo.Party) Party(d, s, joker, second!); else Feast(d, s, joker, second!); return; }
         switch (d.Kind)
         {
             case Duo.Stowaway:

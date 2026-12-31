@@ -60,11 +60,12 @@ internal sealed class Note
     public const char Open = '☐', Ticked = '☑';
     public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Text { get; set; } = ""; public Glow Glow { get; set; } public DateTime Made { get; set; } public DateTime Changed { get; set; }
     public DateTime? Due { get; set; } public Every Every { get; set; } public int Step { get; set; } = 1; public int Days { get; set; } public int Day { get; set; } /* put off until: */ public DateTime? Later { get; set; } public DateTime? Done { get; set; } public DateTime? Binned { get; set; } /* the rover has already asked whether it is still needed: */ public DateTime? Asked { get; set; }
+    /* a birthday; the year of birth, 0 when nobody has said it; the next time before the day when the rover reminds; the year the party was given last: */ public bool Birth { get; set; } public int Born { get; set; } public DateTime? Ahead { get; set; } public int Feasted { get; set; }
     public bool Pinned { get; set; } public bool Low { get; set; } /* lies under the windows, on the desktop itself */ public bool Folded { get; set; } public double X { get; set; } = double.MinValue; public double Y { get; set; } public double Wide { get; set; } public double Tall { get; set; } public List<NoteLink> Links { get; set; } = [];
 
     [JsonIgnore] public Repeat Repeat { get => new(Every, Step, Days, Day); set => (Every, Step, Days, Day) = (value.Unit, value.Step, value.Days, value.Day); }
     /// <summary>When it wants to be heard next.</summary>
-    [JsonIgnore] public DateTime? Rings => Done is not null || Binned is not null ? null : Later ?? Due;
+    [JsonIgnore] public DateTime? Rings => Done is not null || Binned is not null ? null : Later ?? Ahead ?? Due;
     [JsonIgnore] public bool Live => Done is null && Binned is null;
     [JsonIgnore] public string[] Lines => Text.Split('\n');
     [JsonIgnore] public bool List => Lines.Any(IsItem);
@@ -139,16 +140,23 @@ internal sealed class NoteStore
     }
 
     // ---- changes
-    public Note Add(Note n) { n.Made = n.Changed = Now; sheet.Notes.Add(n); Save(); return n; }
-    public void Keep(Note n) { n.Changed = Now; Save(); } /// <summary>Written down without counting as a change of the text: moved, folded, put off.</summary>
+    /// <summary>Do birthdays announce themselves a week and a day before?</summary>
+    public Func<bool> Early = () => true;
+    public Note Add(Note n) { n.Made = n.Changed = Now; Birthdays.Plan(n, Now, Early()); sheet.Notes.Add(n); Save(); return n; }
+    public void Keep(Note n) { n.Changed = Now; if (n.Birth) Birthdays.Plan(n, Now, Early()); Save(); } /// <summary>Written down without counting as a change of the text: moved, folded, put off.</summary>
     public void Mark(Note _) => Save();
     public void Bin(Note n) { n.Binned = Now; n.Pinned = false; Save(); } public void Restore(Note n) { n.Binned = null; Save(); } public void Erase(Note n) { if (sheet.Notes.Remove(n)) { keys.Remove(n.Id); Save(); } } public void EmptyBin() { if (sheet.Notes.RemoveAll(n => n.Binned is not null) > 0) Save(); }
     /// <summary>Done. One that repeats moves on to its next time instead.</summary>
     public void Finish(Note n)
     {
-        n.Later = null; if (n.Every != Every.Once && n.Due is { } d) { n.Due = n.Repeat.Next(d, Now > d ? Now : d); if (n.List) n.Text = n.Text.Replace(Note.Ticked, Note.Open); } else { n.Done = Now; n.Pinned = false; } n.Changed = Now; Save();
+        n.Later = null; if (n.Birth && n.Due is { } day && Now < day.Date) { Birthdays.Plan(n, Now, Early()); n.Changed = Now; Save(); return; } /* only a reminder before the day was answered */ if (n.Every != Every.Once && n.Due is { } d) { n.Due = n.Repeat.Next(d, Now > d ? Now : d); if (n.List) n.Text = n.Text.Replace(Note.Ticked, Note.Open); } else { n.Done = Now; n.Pinned = false; } Birthdays.Plan(n, Now, Early()); n.Changed = Now; Save();
     }
-    public void Reopen(Note n) { n.Done = null; if (n.Due < Now) n.Due = null; n.Changed = Now; Save(); }
+    /// <summary>The day of a birthday has come: what was to be said before it is over. Two weeks after it nobody wants to hear of it any more. replan: the person has changed the setting.</summary>
+    public void Tend(bool replan = false)
+    {
+        bool changed = false; foreach (var n in sheet.Notes) { if (!n.Birth || !n.Live || n.Due is not { } d) continue; if (Now > d.Date.AddDays(15) && n.Every != Every.Once) { n.Later = null; n.Due = n.Repeat.Next(d, Now); Birthdays.Plan(n, Now, Early()); changed = true; } else if (replan) { Birthdays.Plan(n, Now, Early()); changed = true; } else if (n.Ahead is not null && Now >= d) { n.Ahead = null; if (n.Later <= Now) n.Later = null; changed = true; } } if (changed) Save();
+    }
+    public void Reopen(Note n) { n.Done = null; if (n.Due < Now) n.Due = n.Birth ? n.Repeat.Next(n.Due.Value, Now) : null; Birthdays.Plan(n, Now, Early()); n.Changed = Now; Save(); }
     public void PutOff(Note n, DateTime until) { n.Later = until; Save(); }
     /// <summary>What has lain in the bin for a month goes for good.</summary>
     public void Sweep() { var edge = Now.AddDays(-BinDays); if (sheet.Notes.RemoveAll(n => n.Binned < edge) > 0) Save(); }
@@ -160,11 +168,11 @@ internal sealed class NoteStore
     private string KeyOf(Note n) { if (keys.TryGetValue(n.Id, out var k) && ReferenceEquals(k.Text, n.Text) && k.Links == n.Links.Count) return k.Key; var s = Key(n.Text + "\n" + string.Join('\n', n.Links.Select(l => l.Name))); keys[n.Id] = (n.Text, n.Links.Count, s); return s; }
     /// <summary>Every word must be somewhere in the note.</summary>
     public bool Fits(Note n, string words) { if (words.Length == 0) return true; var k = KeyOf(n); foreach (var w in Key(words).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) if (!k.Contains(w, StringComparison.Ordinal)) return false; return true; }
-    public static readonly string[] Shelves = ["Сегодня", "Скоро", "Приколотые", "Без даты", "Готово"];
+    public static readonly string[] Shelves = ["Сегодня", "Скоро", "Приколотые", "Без даты", "Готово", "Дни рождения"]; private static double Order(int shelf) => shelf == 5 ? 1.5 : shelf;
     /// <summary>On which shelf of the box it lies: what is overdue belongs to today.</summary>
-    public int Shelf(Note n) => n.Done is not null ? 4 : n.Rings is { } r ? r.Date <= Now.Date ? 0 : 1 : n.Pinned ? 2 : 3;
+    public int Shelf(Note n) => n.Done is not null ? 4 : n.Rings is { } r ? r.Date <= Now.Date ? 0 : n.Birth ? 5 : 1 : n.Pinned ? 2 : 3;
     public List<(Note Note, int Shelf)> Find(string words, bool bin = false) => bin ? [.. sheet.Notes.Where(n => n.Binned is not null && Fits(n, words)).OrderByDescending(n => n.Binned).Select(n => (n, -1))]
-        : [.. sheet.Notes.Where(n => n.Binned is null && Fits(n, words)).Select(n => (Note: n, Shelf: Shelf(n))).OrderBy(x => x.Shelf).ThenBy(x => x.Shelf < 2 ? x.Note.Rings!.Value.Ticks : x.Shelf == 4 ? -x.Note.Done!.Value.Ticks : -x.Note.Changed.Ticks)];
+        : [.. sheet.Notes.Where(n => n.Binned is null && Fits(n, words)).Select(n => (Note: n, Shelf: Shelf(n))).OrderBy(x => Order(x.Shelf)).ThenBy(x => x.Shelf < 2 ? x.Note.Rings!.Value.Ticks : x.Shelf == 5 ? x.Note.Due!.Value.Ticks : x.Shelf == 4 ? -x.Note.Done!.Value.Ticks : -x.Note.Changed.Ticks)];
     /// <summary>A note without a date that nobody has touched for two weeks: the rover finds it at the bottom of the box.</summary>
     public Note? Forgotten() { var edge = Now.AddDays(-14); return sheet.Notes.Where(n => n.Live && n.Due is null && !n.Pinned && n.Changed < edge && (n.Asked is null || n.Asked < edge)).MinBy(n => n.Changed); }
 
@@ -172,7 +180,7 @@ internal sealed class NoteStore
     public string Export()
     {
         var s = new StringBuilder(); int shelf = -1; var t = Now; s.Append("Заметки питомцев, ").Append(t.ToString("d MMMM yyyy", NoteDates.Ru)).Append("\n");
-        foreach (var (n, on) in Find("")) { if (on != shelf) s.Append("\n=== ").Append(Shelves[shelf = on]).Append(" ===\n"); s.Append('\n'); if (n.Due is { } d) s.Append('[').Append(NoteDates.Say(d, t, n.Repeat, true)).Append("]\n"); s.Append(string.Join('\n', n.Lines.Select(l => Note.IsItem(l) ? (l[0] == Note.Ticked ? "[x] " : "[ ] ") + Note.Plain(l) : l))).Append('\n'); foreach (var l in n.Links) s.Append(l.Name).Append(": ").Append(l.Target).Append('\n'); }
+        foreach (var (n, on) in Find("")) { if (on != shelf) s.Append("\n=== ").Append(Shelves[shelf = on]).Append(" ===\n"); s.Append('\n'); if (n.Due is { } d) s.Append('[').Append(NoteDates.Say(d, t, n.Repeat, true)).Append(n.Born > 0 ? $", год рождения {n.Born}" : "").Append("]\n"); s.Append(string.Join('\n', n.Lines.Select(l => Note.IsItem(l) ? (l[0] == Note.Ticked ? "[x] " : "[ ] ") + Note.Plain(l) : l))).Append('\n'); foreach (var l in n.Links) s.Append(l.Name).Append(": ").Append(l.Target).Append('\n'); }
         return s.ToString().Replace("\n", Environment.NewLine);
     }
 }

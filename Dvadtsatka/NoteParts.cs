@@ -28,7 +28,7 @@ internal sealed class Pill(IDesk m, string title, bool main = false, Geometry? s
 /// <summary>A word with a sign that says what the note has: its time, its file. The cross takes it away.</summary>
 internal sealed class Chip : Part, IHint
 {
-    private readonly Func<string> text; private readonly Geometry sign; private readonly Action? cross; private readonly Func<bool>? strong; private double at; public bool Slim { get; init; } public string? Tip { get; init; }
+    private readonly Func<string> text; private readonly Geometry sign; private readonly Action? cross; private readonly Func<bool>? strong; private double at; public bool Slim { get; init; } public string? Tip { get; init; } /* another sign for the moment: */ public Func<Geometry?>? Other { get; init; }
     public Chip(IDesk m, string title, Func<string> text, Geometry sign, Action? cross = null, Func<bool>? strong = null) : base(m, title) { this.text = text; this.sign = sign; this.cross = cross; this.strong = strong; } protected override double Round => 9; public string? Hint => cross is not null && at > .5 ? "Убрать" : Tip;
     /// <summary>For the self-test: do the words lose their end in a chip of this width?</summary>
     internal bool Cut(double w) { double all = M.Text(text(), Slim ? 12 : 12.5, false, S.Ink).Width; return Math.Abs(M.Text(text(), Slim ? 12 : 12.5, false, S.Ink, Math.Max(12, w - (Slim ? 18 : 28) - (cross is null ? 6 : 22))).Width - all) > .3; }
@@ -39,7 +39,7 @@ internal sealed class Chip : Part, IHint
     protected override void Paint(DrawingContext d)
     {
         double h = ActualHeight, x = Slim ? 0 : 9, g = Slim ? 13 : 14, f = Slim ? 12 : 12.5; bool lit = strong?.Invoke() ?? false; if (Slim) { if (Hover > .01) d.DrawRoundedRectangle(Skin.Fill(S.Hover, .7 * Hover), null, new(-5, 0, ActualWidth + 6, h), Round, Round); } else { Plate(d, S.Card, 1, lit ? .5 : 0); if (!S.Contrast && !S.Holo) d.DrawRoundedRectangle(Skin.Fill(S.Accent, lit ? .16 : .0), Skin.Line(S.Accent, 1, lit ? .5 : .16), new(.5, .5, ActualWidth - 1, h - 1), Round, Round); }
-        var c = lit ? S.Accent : Skin.Mix(S.Soft, S.Ink, Hover); Sign(d, sign, x, Math.Round((h - g) / 2), g, S.Contrast ? S.Ink : S.Accent, 1.5); var t = M.Text(text(), f, false, S.Contrast ? S.Ink : Slim ? c : S.Ink, Math.Max(12, ActualWidth - x - g - 5 - (cross is null ? 6 : 22))); d.DrawText(t, new(x + g + 5, (h - t.Height) / 2)); if (cross is not null) Sign(d, Signs.Cross, ActualWidth - 20, (h - 13) / 2, 13, at > .5 ? S.Ink : S.Soft, 1.5);
+        var c = lit ? S.Accent : Skin.Mix(S.Soft, S.Ink, Hover); Sign(d, Other?.Invoke() ?? sign, x, Math.Round((h - g) / 2), g, S.Contrast ? S.Ink : S.Accent, 1.5); var t = M.Text(text(), f, false, S.Contrast ? S.Ink : Slim ? c : S.Ink, Math.Max(12, ActualWidth - x - g - 5 - (cross is null ? 6 : 22))); d.DrawText(t, new(x + g + 5, (h - t.Height) / 2)); if (cross is not null) Sign(d, Signs.Cross, ActualWidth - 20, (h - 13) / 2, 13, at > .5 ? S.Ink : S.Soft, 1.5);
     }
 }
 

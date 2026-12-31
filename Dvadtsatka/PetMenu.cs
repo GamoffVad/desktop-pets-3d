@@ -10,7 +10,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 namespace Dvadtsatka;
 
-internal enum Option { Follow, Typing, Wander, Top, Autostart, Together, NoteSound, NoteEarly, NoteQuiet, Spheres, Sounds }
+internal enum Option { Follow, Typing, Wander, Top, Autostart, Together, NoteSound, NoteEarly, NoteQuiet, Spheres, Sounds, BirthEarly, BirthFeast }
 
 /// <summary>What the menu needs to know about the pet it was opened for.</summary>
 internal interface IMenuHost
@@ -21,7 +21,7 @@ internal interface IMenuHost
     bool this[Option o] { get; set; } bool Hidden { get; } void HideAll(bool hide); void Quit(); void Kept();
     /// <summary>Loudness 0..100; snow between the scenes 0 none, 1 a little, 2 much; is it the time of the New Year now.</summary>
     int Volume { get; set; } int Snow { get; set; } bool Festive { get; }
-    void AddSeries(); int FavCount { get; } void OpenFavs(); int NoteCount { get; } NoteSettings Notes { get; } void NewNote(); void OpenNotes(); /// <summary>The shortcuts: 0 a new note, 1 from the clipboard. HoldKeys: they sleep while a new one is being chosen.</summary>
+    void AddSeries(); int FavCount { get; } void OpenFavs(); int NoteCount { get; } NoteSettings Notes { get; } void NewNote(); void OpenNotes(); /* a card for a birthday; whose it is today, null when nobody's */ void NewBirthday(); string? Birthday { get; } /// <summary>The shortcuts: 0 a new note, 1 from the clipboard. HoldKeys: they sleep while a new one is being chosen.</summary>
     bool Taken(int which); void SetKey(int which, int key); void HoldKeys(bool hold);
 }
 
@@ -70,7 +70,7 @@ internal sealed class PetMenu : FrameworkElement, IDesk
         foreach (var (t, v) in new[] { ("Скучно", Mood.Bored), ("Спокойно", Mood.Calm), ("Радостно", Mood.Happy), ("Сонно", Mood.Sleepy) }) { s.Put(Add(new FaceTile(this, t, faces?[i], () => host.Mood == v) { Do = () => host.Mood = v }), Pad + i * (w + Gap), y, w, 74); i++; } y += 74 + Gap;
         s.Put(Add(new ActButton(this, host.MainTitle, host.MainSign, main: true) { Do = () => { Close(); host.Main(); } }), Pad, y, half, 34); s.Put(Add(new ActButton(this, "Иди ко мне", Signs.Come) { Do = () => { Close(); host.Come(); } }), Pad + half + Gap, y, half, 34); y += 34 + Gap;
         s.Put(Add(new ActButton(this, "Новая заметка", Signs.Note, slim: true) { Do = () => { Close(); host.NewNote(); } }), Pad, y, half, 32); s.Put(Add(new LinkRow(this, "Заметки", host.NoteCount > 0 ? host.NoteCount.ToString() : null) { Do = () => { Close(); host.OpenNotes(); } }), Pad + half + Gap, y, half, 32); y += 32 + Gap;
-        s.Put(Add(new SizeBar(this, () => host.Size, v => host.Size = v)), Pad, y, Inner, 46); y += 46 + Gap; if (host.Festive) { s.Put(Add(new ActButton(this, "Встретить Новый год", Signs.Star) { Do = () => { Close(); host.PlayDuet(nameof(Duo.Feast)); } }), Pad, y, Inner, 34); y += 34 + Gap; }
+        s.Put(Add(new SizeBar(this, () => host.Size, v => host.Size = v)), Pad, y, Inner, 46); y += 46 + Gap; if (host.Birthday is { } who) { s.Put(Add(new ActButton(this, who.Length > 0 ? "Праздник: " + who : "Праздник с тортом", Signs.Cake) { Do = () => { Close(); host.PlayDuet(nameof(Duo.Party)); } }), Pad, y, Inner, 34); y += 34 + Gap; } if (host.Festive) { s.Put(Add(new ActButton(this, "Встретить Новый год", Signs.Star) { Do = () => { Close(); host.PlayDuet(nameof(Duo.Feast)); } }), Pad, y, Inner, 34); y += 34 + Gap; }
         s.Put(Add(new LinkRow(this, "Питомцы", null, () => Heads(host.Pets.Where(p => host.Here(p.Kind)).Select(p => p.Kind))) { Do = () => Go(3) }, 3), Pad, y, Inner, 34); y += 34 + Gap; if (host.Duets.Count > 0) { s.Put(Add(new LinkRow(this, "Вместе", host.Duets.Count.ToString()) { Do = () => Go(5) }, 5), Pad, y, Inner, 32); y += 32 + Gap; }
         s.Put(Add(new LinkRow(this, "Любимое", host.FavCount > 0 ? host.FavCount.ToString() : null) { Do = () => { Close(); host.OpenFavs(); } }), Pad, y, half, 32); s.Put(Add(new LinkRow(this, "Сценки", host.Scenes.Count.ToString()) { Do = () => Go(1) }, 1), Pad + half + Gap, y, half, 32); y += 32 + Gap; s.Put(Add(new LinkRow(this, "Настройки", null) { Do = () => Go(2) }, 2), Pad, y, Inner, 32); y += 32 + Gap;
         s.Put(Add(new ActButton(this, host.Hidden ? "Показать" : "Скрыть в трей", host.Hidden ? Signs.Show : Signs.Hide, quiet: true) { Do = () => { Close(); host.HideAll(!host.Hidden); } }), Pad, y, half, 30); s.Put(Add(new ActButton(this, "Выйти", Signs.Exit, quiet: true, danger: true) { Do = () => { Close(); host.Quit(); } }), Pad + half + Gap, y, half, 30); s.Tall = y + 30 + Pad - 2; return s;
@@ -108,7 +108,8 @@ internal sealed class PetMenu : FrameworkElement, IDesk
     private Sheet Notes()
     {
         var s = new Sheet(); double y = Head(s, "Заметки", 2), half = (Inner - Gap) / 2; void Row(string t, string help, Option o) { s.Put(Add(new EyeSwitch(this, t, help, () => host[o], v => host[o] = v)), Pad, y, Inner, 40); y += 40 + 5; } var n = host.Notes;
-        Row("Звук напоминания", "Короткий и тихий", Option.NoteSound); Row("Предупреждать заранее", Skin.Look is null ? "За 10 минут Ровер помашет флажком" : "За 10 минут питомец подаст знак", Option.NoteEarly); Row("Тихие часы", "Без звука, питомцы не отвлекают", Option.NoteQuiet);
+        Row("Звук напоминания", "Короткий и тихий", Option.NoteSound); Row("Предупреждать заранее", Skin.Look is null ? "За 10 минут Ровер помашет флажком" : "За 10 минут питомец подаст знак", Option.NoteEarly); Row("Тихие часы", "Без звука, питомцы не отвлекают", Option.NoteQuiet); Row("Дни рождения заранее", "За неделю и за день", Option.BirthEarly); Row("Праздник от питомцев", "Торт, шарики и имя в сам день", Option.BirthFeast);
+        s.Put(Add(new ActButton(this, "Добавить день рождения", Signs.Cake, slim: true) { Do = () => { Close(); host.NewBirthday(); } }), Pad, y, Inner, 32); y += 32 + 5;
         s.Put(Add(new Hours(this, "Тихие часы с", () => TimeSpan.FromMinutes(n.QuietFrom), v => n.QuietFrom = (int)v.TotalMinutes) { Lead = "с" }), Pad, y, half, 30); s.Put(Add(new Hours(this, "Тихие часы до", () => TimeSpan.FromMinutes(n.QuietTo), v => n.QuietTo = (int)v.TotalMinutes) { Lead = "до" }), Pad + half + Gap, y, half, 30); y += 30 + 5;
         foreach (var (i, t) in new[] { (0, "Новая заметка"), (1, "Из буфера обмена") }) { s.Put(Add(new KeyRow(this, t, () => i == 0 ? n.KeyNew : n.KeyClip, k => host.SetKey(i, k), () => host.Taken(i), host.HoldKeys)), Pad, y, Inner, 36); y += 36 + 5; } s.Tall = y - 5 + Pad; return s;
     }
