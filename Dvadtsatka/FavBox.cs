@@ -13,7 +13,7 @@ internal sealed class FavBox : Pane
     public FavBox(FavSettings s, double dpi, bool contrast, bool motion) : base("Любимые сайты и программы", Glow.Ice, dpi, contrast, motion)
     {
         set = s; link = Own(new Editor(this, "Ссылка на сайт") { Single = true, Ghost = "Ссылка на сайт", Size = 13.5 }); add = Own(new Pill(this, "Добавить", true) { Do = Link }); link.Submit = Link; link.Edited = () => { told = ""; sad = false; InvalidateVisual(); }; find = Own(new Editor(this, "Найти программу") { Single = true, Ghost = "Найти программу или сайт", Size = 13.5 }); list = Own(new FavList(this, s)); find.Edited = () => { if (named is null) list.Look(find.Text); InvalidateVisual(); }; find.Submit = Submit; close = Own(new SignButton(this, "Закрыть", Signs.Cross, size: 13, key: "Esc") { Do = Close });
-        views = [.. new[] { false, true }.Select(v => Own(new ViewTile(this, v ? "Сферы" : "Карточки", v, () => set.Spheres == v, () => { set.Spheres = v; Changed?.Invoke(); })))]; click = Own(new ClickSwitch(this, set, () => Changed?.Invoke())); list.Say = Say; list.Rename = f => { named = f; find.Text = f.Name; Keyboard.Focus(find); InvalidateVisual(); }; list.Kept = () => { Changed?.Invoke(); InvalidateVisual(); click.InvalidateVisual(); }; list.Look("");
+        AllowDrop = true; views = [.. new[] { false, true }.Select(v => Own(new ViewTile(this, v ? "Сферы" : "Карточки", v, () => set.Spheres == v, () => { set.Spheres = v; Changed?.Invoke(); })))]; click = Own(new ClickSwitch(this, set, () => Changed?.Invoke())); list.Say = Say; list.Rename = f => { named = f; find.Text = f.Name; Keyboard.Focus(find); InvalidateVisual(); }; list.Kept = () => { Changed?.Invoke(); InvalidateVisual(); click.InvalidateVisual(); }; list.Look("");
     }
     /// <summary>Adds the site from the line; when the line is empty, the link that was copied in the browser. What came of it stands below the line until something else is typed.</summary>
     private void Link()
@@ -21,9 +21,21 @@ internal sealed class FavBox : Pane
         string why; Fav? f; if (link.Text.Trim().Length > 0) f = FavSettings.Address(link.Text, out why); else f = FavList.Copied(out why); if (f is null) { Tell(why, true); Keyboard.Focus(link); return; }
         if (set.Find(f.Target) is { } had) { link.Text = ""; Tell("Уже в веере: " + had.Name, false); Show_(had); return; } if (!list.Take(f)) { Tell($"Не больше {FavSettings.Most}, сначала уберите лишнее", true); return; } link.Text = ""; Tell("Добавлено: " + f.Name, false); Show_(f);
     }
+    // ---- a link or an icon that is dragged here
+    private bool hangs; protected override bool Awake => hangs; private void Hang(bool on) { if (on == hangs) return; hangs = on; InvalidateVisual(); Stir(); }
+    private void Way(DragEventArgs e) { bool ok = Haul.Fits(e.Data); e.Effects = !ok ? DragDropEffects.None : (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : e.AllowedEffects & DragDropEffects.Link; e.Handled = true; Hang(e.Effects != DragDropEffects.None); }
+    protected override void OnDragEnter(DragEventArgs e) => Way(e); protected override void OnDragOver(DragEventArgs e) => Way(e); protected override void OnDragLeave(DragEventArgs e) { e.Handled = true; Hang(false); } protected override void OnDrop(DragEventArgs e) { Way(e); Hang(false); if (e.Effects != DragDropEffects.None) Bring(Haul.Read(e.Data)); }
+    internal void Bring(Haul h) => Apps.Ask(l => { var f = h.Favs(true, l, out _, out string why); return (f, why); }, r => { if (!Closing) Got(r.f, r.why); });
+    /// <summary>The favourites were changed elsewhere.</summary>
+    internal void Fresh() { list.Look(list.Words); InvalidateVisual(); click.InvalidateVisual(); }
+    private void Got(List<Fav> l, string why)
+    {
+        if (l.Count == 0) { Tell(why, true); return; } bool full = set.Put(l, out var came, out var had); foreach (var f in came) list.Ask(f); if (came.Count > 0) Changed?.Invoke(); if (named is null) { find.Text = ""; list.Look(""); }
+        Tell(full ? $"Не больше {FavSettings.Most}, сначала уберите лишнее" : came.Count > 1 ? $"Добавлено: {came.Count}" : came.Count == 1 ? "Добавлено: " + came[0].Name : "Уже в веере: " + had[0].Name, full); if ((came.Count > 0 ? came : had).LastOrDefault() is { } x) list.Reveal(x);
+    }
     private void Show_(Fav f) { if (find.Text.Length > 0 && named is null) { find.Text = ""; list.Look(""); } list.Reveal(f); } private void Tell(string s, bool bad) { told = s; sad = bad; said = ""; InvalidateVisual(); }
     /// <summary>What stands below the line of the link.</summary>
-    internal string Told => told.Length > 0 ? told : link.Text.Trim().Length == 0 ? "Скопируйте ссылку в браузере и нажмите «Добавить»" : FavSettings.Address(link.Text, out string why) is { } f ? set.Find(f.Target) is { } had ? "Уже в веере: " + had.Name : "Нажмите «Добавить» или Enter" : why; internal Editor Line => link; internal Pill Plus => add;
+    internal string Told => hangs ? "Отпустите, и появится в любимом" : told.Length > 0 ? told : link.Text.Trim().Length == 0 ? "Или перетащите ссылку или значок сюда или на питомца" : FavSettings.Address(link.Text, out string why) is { } f ? set.Find(f.Target) is { } had ? "Уже в веере: " + had.Name : "Нажмите «Добавить» или Enter" : why; internal Editor Line => link; internal Pill Plus => add;
     internal Editor Find => find; internal FavList List => list; internal ClickSwitch Switch => click; internal Fav? Named => named; protected override Part? First => link; internal string Said => said;
     private void Submit() { if (named is { } f) { var t = find.Text.Trim(); if (t.Length > 0) { f.Name = t.Length > 40 ? t[..40].Trim() : t; Changed?.Invoke(); } named = null; find.Text = ""; list.Look(""); InvalidateVisual(); return; } if (list.Enter()) { find.Text = ""; list.Look(""); } else if (find.Text.Contains("://") && FavSettings.Address(find.Text, out string why) is null) Say(why); }
     public void Say(string s) { said = s; left = 4; InvalidateVisual(); Stir(); } protected override bool Alive(double dt) { if (left <= 0) return false; if ((left -= dt) <= 0) { said = ""; InvalidateVisual(); } return true; }
@@ -34,7 +46,7 @@ internal sealed class FavBox : Pane
     {
         var s = Skin; double w = Place.Width; var t = Text(named is null ? "Любимое" : "Новое имя", 14, true, s.Ink); d.DrawText(t, new(13, 10)); if (said.Length > 0) { var q = Text(said, 12, false, s.Accent, w - t.Width - 60); d.DrawText(q, new(13 + t.Width + 12, 12)); } else if (named is null) d.DrawText(Text(set.All.Count.ToString(), 12, false, s.Soft), new(13 + t.Width + 7, 12)); else d.DrawText(Text("Enter: сохранить", 12, false, s.Soft), new(13 + t.Width + 12, 12));
         void Field(double y, double wide, Editor e, Geometry sign, bool strong) { bool on = e.IsKeyboardFocused; d.DrawRoundedRectangle(Skin.Fill(s.Card), Skin.Line(sad && strong ? s.Danger : s.Contrast ? s.Ink : s.Accent, 1, on ? .7 : strong ? .42 : .16), new(10.5, y + .5, wide, 27), 9, 9); d.PushTransform(new MatrixTransform(15 / 24.0, 0, 0, 15 / 24.0, 17, y + 6.5)); d.DrawGeometry(null, Skin.Line(strong ? s.Accent : s.Soft, 2.6), sign); d.Pop(); }
-        Field(40, w - 21 - 90, link, Signs.Link, true); Field(Upper, w - 21, find, Signs.Search, false); d.DrawText(Text(Told, 12, false, sad ? s.Danger : told.Length > 0 || link.Text.Length > 0 && FavSettings.Address(link.Text) is not null ? s.Accent : s.Soft, w - 26), new(13, 73)); d.DrawLine(Skin.Line(s.Contrast ? s.Ink : s.Accent, 1, .14), new(12, High - 90.5), new(w - 12, High - 90.5));
+        Field(40, w - 21 - 90, link, Signs.Link, true); Field(Upper, w - 21, find, Signs.Search, false); d.DrawText(Text(Told, 12, false, sad && !hangs ? s.Danger : hangs || told.Length > 0 || link.Text.Length > 0 && FavSettings.Address(link.Text) is not null ? s.Accent : s.Soft, w - 26), new(13, 73)); d.DrawLine(Skin.Line(s.Contrast ? s.Ink : s.Accent, 1, .14), new(12, High - 90.5), new(w - 12, High - 90.5));
     }
 }
 
@@ -60,7 +72,7 @@ internal sealed class FavList : Part, IHint
     public Action<string>? Say; public Action<Fav>? Rename; public Action? Kept; internal IReadOnlyList<Row> Rows => rows; protected override AutomationControlType Kind => AutomationControlType.List; private Row? Here => at >= 0 && at < rows.Count ? rows[at] : null; internal int At { get => at; set => at = value; } internal int Act { get => act; set => act = value; }
     public FavList(IDesk m, FavSettings s) : base(m, "Сайты и программы") { set = s; var ui = Dispatcher; Apps.All(true).ContinueWith(t => ui.BeginInvoke(() => Got(t.Result))); } internal void Got(List<Fav> l) { programs = l; loading = false; Look(words); M.Stir(); }
     public string? Hint => Here is { Kind: What.Mine } ? act switch { 0 => "Тема", 1 => "Переименовать", 2 => "Убрать", _ => null } : null;
-    public void Look(string s)
+    internal string Words => words; public void Look(string s)
     {
         if (s != words) goal = top = 0; var was = Here?.Fav; words = s; var o = new List<Row>(); double y = 0; void Add(What k, string t, Fav? f) { o.Add(new(k, t, f, y)); y += k == What.Head ? Head : Line; }
         if (FavSettings.Address(s) is { } site && set.Find(site.Target) is null) { Add(What.Site, "Добавить сайт " + site.Name, site); } var mine = set.All.Where(f => FavSettings.Fits(f.Name, s)).ToList(); if (mine.Count > 0) { Add(What.Head, "Уже в веере", null); foreach (var f in mine) Add(What.Mine, f.Name, f); }
@@ -80,6 +92,7 @@ internal sealed class FavList : Part, IHint
     }
     /// <summary>Puts it among the favourites. False: there are too many already.</summary>
     internal bool Take(Fav f) { if (set.All.Count >= FavSettings.Most) { Say?.Invoke($"Не больше {FavSettings.Most}"); return false; } set.All.Add(f); if (f.Site) _ = Fetch?.Invoke(f.Target); Say?.Invoke("Добавлено: " + f.Name); Kept?.Invoke(); Look(words); return true; }
+    internal void Ask(Fav f) { if (f.Site) _ = Fetch?.Invoke(f.Target); }
     /// <summary>Lights the row of a favourite and brings it into sight.</summary>
     internal void Reveal(Fav f) { int i = rows.FindIndex(r => r.Fav == f && r.Kind == What.Mine); if (i < 0) return; at = i; act = -1; keys = true; goal = Math.Clamp(rows[i].Y - ActualHeight / 2 + Line / 2, 0, Math.Max(0, tall - ActualHeight)); InvalidateVisual(); M.Stir(); }
     public override void Press()
@@ -87,7 +100,7 @@ internal sealed class FavList : Part, IHint
         if (Here is not { Fav: { } f } r) return; switch (r.Kind)
         {
             case What.Site or What.Program: Take(r.Kind == What.Site ? f : new Fav { Name = f.Name, Target = f.Target }); break;
-            case What.Mine: switch (act) { case 0: { int i = Array.IndexOf(FavSettings.Themes, f.Theme); f.Theme = i + 1 < FavSettings.Themes.Length ? FavSettings.Themes[i + 1] : ""; Kept?.Invoke(); InvalidateVisual(); break; } case 1: Rename?.Invoke(f); break; case 2: { double y = goal; set.All.Remove(f); Apps.Forget(f.Target); Say?.Invoke("Убрано: " + f.Name); Kept?.Invoke(); Look(words); goal = Math.Clamp(y, 0, Math.Max(0, tall - ActualHeight)); break; } } break;
+            case What.Mine: switch (act) { case 0: { int i = Array.IndexOf(FavSettings.Themes, f.Theme); f.Theme = i + 1 < FavSettings.Themes.Length ? FavSettings.Themes[i + 1] : ""; Kept?.Invoke(); InvalidateVisual(); break; } case 1: Rename?.Invoke(f); break; case 2: { double y = goal; set.All.Remove(f); Haul.Tidy(set, f); Apps.Forget(f.Target); Say?.Invoke("Убрано: " + f.Name); Kept?.Invoke(); Look(words); goal = Math.Clamp(y, 0, Math.Max(0, tall - ActualHeight)); break; } } break;
         }
         M.Stir();
     }

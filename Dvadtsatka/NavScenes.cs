@@ -52,7 +52,7 @@ internal sealed partial class NavBrain
 
     private void RunScene(float dt)
     {
-        if (scene is not { } s || Dragged) return; if (Attend && s != NavScene.Wake) { EndScene(); return; } if (s == NavScene.Together) { Together(dt); return; } was = at; at += dt; float len = LengthOf(s); if (s == NavScene.Type) { typedFor = Math.Max(typedFor, demo ? 0 : at + 2 - (time - lastKey)); len = typedFor + 1.6f; }
+        if (scene is not { } s || Dragged) return; if (Attend && s != NavScene.Wake && !serving) { EndScene(); return; } /* he attends to the fan while he holds it */ if (s == NavScene.Together) { Together(dt); return; } was = at; at += dt; float len = LengthOf(s); if (s == NavScene.Type) { typedFor = Math.Max(typedFor, demo ? 0 : at + 2 - (time - lastKey)); len = typedFor + 1.6f; }
         if (s is NavScene.Course or NavScene.Race) len = arrived >= 0 ? arrived + 2.6f : 14; if (Lasts(s) is >= 0 and var until) len = until; if (at >= len) { EndScene(); if (s == NavScene.Type) typedAll = 0; return; }
         switch (s)
         {

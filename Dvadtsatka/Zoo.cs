@@ -103,7 +103,7 @@ internal sealed class Zoo : IDisposable
         if (Kind.All.FirstOrDefault(k => k.Id == kind) is not { } sort) return; /* its series was taken away */ var n = new Pet(this, sort, Of(kind), kind == "robot" || stats is null ? stats : stats + "." + kind); pets[kind] = n; Dress(); n.Closed += (_, e) => { bad ??= e; if (pets.TryGetValue(kind, out var cur) && cur == n) pets.Remove(kind); Set.Save(); if (e is not null || leaving && pets.Count == 0) Finish(); };
     }
     public void HideAll(bool hide) { Hidden = hide; foreach (var p in pets.Values) p.Hidden = hide; if (Sky is not null) Sky.Hidden = hide; if (!hide && pets.Count == 0) Call(Kind.All.Any(k => k.Id == last) ? last : "robot", true); tray?.Tip(hide ? "Питомцы спрятаны. Щёлкните, чтобы вернуть" : "Питомцы"); }
-    public void Quit() { if (leaving) return; leaving = true; year.Stop(); Menu?.Close(); Fan?.Close(); Favs?.Close(); Packs?.Close(); Notes.Quit(); Keys(false); if (pets.Count == 0) { Finish(); return; } foreach (var p in pets.Values.ToArray()) p.Close(); }
+    public void Quit() { if (leaving) return; leaving = true; year.Stop(); Menu?.Close(); Fan?.Close(); Favs?.Close(); Packs?.Close(); Gift?.Close(); Notes.Quit(); Keys(false); if (pets.Count == 0) { Finish(); return; } foreach (var p in pets.Values.ToArray()) p.Close(); }
     private void Finish() { year.Stop(); Sky.Dispose(); foreach (string g in guests) Of(g).On = false; Set.Save(); tray?.Dispose(); tray = null; Ended?.Invoke(bad); } public void Dispose() { tray?.Dispose(); tray = null; ear.Dispose(); }
 
     /// <summary>Opens beside a pet, or beside the mouse when called from the sign near the clock.</summary>
@@ -135,6 +135,26 @@ internal sealed class Zoo : IDisposable
         Menu?.Close(); Fan?.Close(); Set.Favourites.Offered = true; last = kind; Dress(); nint front = Native.ForegroundIsMine ? 0 : Native.Foreground; var c = Native.Cursor; var box = pet?.Box() ?? new Rect(c.X - 60, c.Y - 60, 120, 120); int cx = (int)(box.X + box.Width / 2), cy = (int)(box.Y + box.Height / 2); var a = Native.WorkArea(cx, cy); double k = Native.Scale(cx, cy); var l = pet?.Lamp();
         var f = new Fan(Set.Favourites, (Look.Now is { } own && !SystemParameters.HighContrast ? own.Sheet(Glow.Ice, SystemParameters.ClientAreaAnimation) : Skin.For(kind, false, SystemParameters.HighContrast, SystemParameters.ClientAreaAnimation)), new(a.L / k, a.T / k, (a.R - a.L) / k, (a.B - a.T) / k), new(box.X / k, box.Y / k, box.Width / k, box.Height / k), l is { } p ? new(p.X / k, p.Y / k) : null, k) { Settings = () => OpenFavs(kind) };
         Fan = f; pet?.Listen(true); if (pet is not null) { var aim = new System.Numerics.Vector2((float)(f.Aim.X * k), (float)(f.Aim.Y * k)); f.Lamp = () => { var q = pet.Lamp(); return new(q.X / k, q.Y / k); }; f.Wait = .24; pet.Do(m => m.Work(Chore.Fan, aim, null)); } f.Closed += () => { if (Fan == f) Fan = null; pet?.Listen(false); pet?.Do(m => m.Work(Chore.Release, null, null)); Set.Save(); if (f.ByHand && front != 0 && Favs is null && Native.ForegroundIsMine) LayeredWindow.SetForegroundWindow(front); }; f.Show();
+    }
+    public GiftCard? Gift { get; private set; }
+    /// <summary>Something was dropped on a pet: links, programs and icons become favourites at once. The rover, and the guests like it, still make a note of plain words and papers.</summary>
+    public void Receive(string kind, Pet pet, Haul h)
+    {
+        if (leaving) return; if (h.Files is { Length: 1 } one && one[0].EndsWith(Pack.Ending, StringComparison.OrdinalIgnoreCase)) { OpenPacks().Take(one[0]); return; } bool keeper = kind is not ("robot" or "navigator");
+        Apps.Ask(l => { var f = h.Favs(!keeper, l, out var rest, out string why); return (f, rest, why); }, r =>
+        {
+            if (leaving) return; if (keeper && r.rest.Length > 0) Notes.Drop(null, r.rest); else if (keeper && r.f.Count == 0 && h.Files.Length == 0 && h.Things.Length == 0 && string.IsNullOrEmpty(h.Url) && Notes.Drop(h.Text, null) is not null) return; if (r.f.Count == 0 && keeper && r.rest.Length > 0) return;
+            if (r.f.Count == 0) { pet.Do(m => m.Work(Chore.Miss, null, null)); Tell(pet, r.why, "", null, true, null); return; }
+            bool full = Set.Favourites.Put(r.f, out var came, out var had); if (came.Count == 0) { pet.Do(m => m.Work(full ? Chore.Miss : Chore.Had, null, null)); Tell(pet, full ? $"В любимом уже {FavSettings.Most}" : "Уже в любимом", full ? "Сначала уберите лишнее" : had[0].Name, full ? null : had[0], full, null); return; }
+            foreach (var f in came) if (f.Site) _ = Sites.Fetch(f.Target, () => Dispatch(() => { Gift?.InvalidateVisual(); Favs?.List.InvalidateVisual(); })); Set.Save(); Favs?.Fresh(); Sounds.Asked(); Sounds.Play("star", 0, .3f); pet.Do(m => m.Work(Chore.Got, null, null));
+            Tell(pet, came.Count == 1 ? "Добавлено в любимое" : $"Добавлено в любимое: {came.Count}", (full ? "Остальное не поместилось. " : "") + string.Join(", ", came.Select(f => f.Name)), came[0], full, () => { foreach (var f in came) { Set.Favourites.All.Remove(f); Haul.Tidy(Set.Favourites, f); Apps.Forget(f.Target); } Set.Save(); Favs?.Fresh(); });
+        });
+    }
+    private readonly System.Windows.Threading.Dispatcher thread = System.Windows.Threading.Dispatcher.CurrentDispatcher; private void Dispatch(Action a) => thread.BeginInvoke(a);
+    /// <summary>The small card above the pet; it flies into its light when it has been read.</summary>
+    private void Tell(Pet pet, string head, string name, Fav? f, bool sad, Action? undo)
+    {
+        Gift?.Close(); double wide = GiftCard.Wide; var (card, area, k, light) = Notes.Above(pet.Box(), pet.Lamp(), wide, GiftCard.High); var g = new GiftCard(head, name, f, sad, undo, k, SystemParameters.HighContrast, SystemParameters.ClientAreaAnimation) { Area = area }; Gift = g; g.Gone += _ => { if (Gift == g) Gift = null; }; g.Over_ = c => { var p = pet.Lamp(); c.FlyTo(new(p.X / c.Dpi, p.Y / c.Dpi)); }; g.Stand(card); g.Show(false, light);
     }
     /// <summary>Where the favourites are chosen, in the middle of the screen where the mouse is.</summary>
     public void OpenFavs(string kind)

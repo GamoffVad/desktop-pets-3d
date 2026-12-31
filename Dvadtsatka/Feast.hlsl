@@ -3,13 +3,13 @@ cbuffer Frame : register(b0)
 {
     float4 Size; /* w, h, 1/w, 1/h */ float4 Cam; /* x of the middle, y of the front edge of the snow, pixels in a cm, time */ float4 Look; /* sin, cos of the view, cm in front of the pets, 0 behind them 1 before them */
     float4 Snow; /* how thick it falls, when it began, when it ends, height of the drift */ float4 Tree; /* place, folded 0..1 */ float4 Tree2; /* size, lean, snow on it, how far up it is lit */ float4 Tree3; /* star, twinkle, part of the garland that hangs, lamps burn at all */
-    float4 Sky; /* colour of the burst that lights the scene, 0 */ float4 SkyAt; /* where it is, w: veil of the night */ float4 Wide; /* half width of the drift, scale of the screen, first row where something may be, middle of the drift */ float4 Blob[8]; /* who stands in the snow: x, y, half width, depth */ float4 Bulb[5]; float4 Cut; /* the near edge of the box: what is below it is hidden */ float4 Cast[8]; /* the shadow of the one who stands there: from this height, up to that, how dark, 0 */ float4 Night; float4 Step[16]; /* soles and wheels: x, y, half width, how firmly */ float4 Crowd; /* how many of them, the line where the pets stand */ /* Night: how far the tree stands open, share of the lamps, paper on the snow, 0 */
+    float4 Sky; /* colour of the burst that lights the scene, 0 */ float4 SkyAt; /* where it is, w: veil of the night */ float4 Wide; /* half width of the drift, scale of the screen, first row where something may be, middle of the drift */ float4 Blob[8]; /* who stands in the snow: x, y, half width, depth */ float4 Bulb[5]; float4 Cut; /* the near edge of the box: what is below it is hidden */ float4 Cast[8]; /* the shadow of the one who stands there: from this height, up to that, how dark, 0 */ float4 Night; float4 Step[16]; /* soles and wheels: x, y, half width, how firmly */ float4 Crowd; /* how many of them, the line where the pets stand */ float4 Grow; /* how much wider and higher the tree has become, 0..1 of the way, its star */ /* Night: how far the tree stands open, share of the lamps, paper on the snow, 0 */
 };
 struct Vert { float3 P; float3 N; float4 T; float2 UV; }; struct Inst { float4 A, B, C; /* rows: where x, y, z come from */ float4 E; /* own light, see-through, kind, 0 */ }; struct Card { float3 P; float Branch; float3 D; float Wide; float Seed; float A[9], B[9]; /* light at both ends, counted in Houdini: sky, key lamp, rim lamp, star, five colours of the garland */ }; struct Spark { float Birth, Life, Size, Seed; };
 StructuredBuffer<Vert> Verts : register(t0); StructuredBuffer<Inst> Insts : register(t1); struct Branch { float3 P; float Az, El, L, U, V; }; StructuredBuffer<Branch> Branches : register(t2); StructuredBuffer<Card> Cards : register(t3); struct Lump { float3 P; float Branch, Size, Turn, Seed, Z; float A[9]; float3 Rest; }; StructuredBuffer<Lump> Lumps : register(t4); StructuredBuffer<float4> Lamps : register(t5); StructuredBuffer<Spark> Sparks : register(t6); Buffer<float4> Keys : register(t7);
 Texture2D BC : register(t8); Texture2D NT : register(t9); Texture2D ORM : register(t10); Texture2D Pic : register(t11); Texture2D Ground : register(t12); Texture2D Src : register(t13); Texture2D Halo : register(t14); Texture2D Halo2 : register(t15); StructuredBuffer<float4> Carpet : register(t16); Texture2D PicN : register(t17); Texture2D GroundN : register(t18);
 SamplerState Smp : register(s0); SamplerState Lin : register(s1);
-cbuffer Own : register(b1) { float4 F0, F1, F2, F3, F4, F5; }; cbuffer Many : register(b2) { float4 M0[64], M1[64], M2[64]; };
+cbuffer Own : register(b1) { float4 F0, F1, F2, F3, F4, F5, F6; }; cbuffer Many : register(b2) { float4 M0[64], M1[64], M2[64]; };
 static const float PI = 3.14159265, LAMPS = 190;
 
 float4 Clip(float2 px, float d) { return float4(px.x * Size.z * 2 - 1, 1 - px.y * Size.w * 2, d, 1); }
@@ -37,7 +37,7 @@ float3 Burst(float3 p, float3 N, float wrap) { float3 d = SkyAt.xyz - p; float l
 float3 Bunch(float g[5]) { return Bulb[0].rgb * Bulb[0].w * g[0] + Bulb[1].rgb * Bulb[1].w * g[1] + Bulb[2].rgb * Bulb[2].w * g[2] + Bulb[3].rgb * Bulb[3].w * g[3] + Bulb[4].rgb * Bulb[4].w * g[4]; }
 float3 Mean() { return Bulb[0].rgb * Bulb[0].w * .5 + (Bulb[1].rgb * Bulb[1].w + Bulb[2].rgb * Bulb[2].w + Bulb[3].rgb * Bulb[3].w + Bulb[4].rgb * Bulb[4].w) * .125; }
 /// light of the garland on things beside the tree
-float3 Glow(float3 p, float3 N) { float3 c = Tree.xyz + float3(0, -14, 44); float3 d = c - p; float l2 = dot(d, d); return Mean() * Tree2.w * Tree3.w * saturate(dot(N, d / sqrt(l2)) * .7 + .3) * 1300 / (l2 + 600); }
+float3 Glow(float3 p, float3 N) { float3 c = Tree.xyz + float3(0, -14 * Grow.x, 44 * Grow.y); float3 d = c - p; float l2 = dot(d, d); return Mean() * Tree2.w * Tree3.w * saturate(dot(N, d / sqrt(l2)) * .7 + .3) * 1300 / (l2 + 600); }
 float LitAt(float z) { return Tree3.w * saturate((Tree2.w * 1.16 - z / 116 + .02) * 9); }
 /// every lamp of the garland by itself: what falls on this place (a) and what is mirrored in it (b)
 void Near(float3 W, float3 N, float3 R, float rough, out float3 a, out float3 b)
@@ -46,13 +46,13 @@ void Near(float3 W, float3 N, float3 R, float rough, out float3 a, out float3 b)
     // Keep every lamp on the garland. For small reflections on toys, the
     // compatibility path samples fewer neighbours and preserves their mean energy.
     uint stride = Night.w == 1 ? 6 : 2;
-    [loop] for (uint i = 0; i < (uint)LAMPS; i += stride) { float4 l = Lamps[i]; float3 d = Tree.xyz + l.xyz * Tree2.x - W; float l2 = dot(d, d); if (l2 > 2600) continue; float r = sqrt(l2) + .01; d /= r; float3 c = Bulb[(uint)l.w].rgb * Bulb[(uint)l.w].w * LitAt(l.z) * (.5 * stride); a += c * saturate(dot(d, N) * .8 + .2) * 26 / (l2 + 9); float size = 1.0 / (l2 + 1), m = 1 - saturate(dot(R, d)); b += c * exp(-m / (w + size)) * (size / (w + size) * 3.2 + .10) * 1.5; }
+    [loop] for (uint i = 0; i < (uint)LAMPS; i += stride) { float4 l = Lamps[i]; float3 d = Tree.xyz + l.xyz * Tree2.x * Grow.xxy - W; float l2 = dot(d, d); if (l2 > 2600) continue; float r = sqrt(l2) + .01; d /= r; float3 c = Bulb[(uint)l.w].rgb * Bulb[(uint)l.w].w * LitAt(l.z) * (.5 * stride); a += c * saturate(dot(d, N) * .8 + .2) * 26 / (l2 + 9); float size = 1.0 / (l2 + 1), m = 1 - saturate(dot(R, d)); b += c * exp(-m / (w + size)) * (size / (w + size) * 3.2 + .10) * 1.5; }
 }
 /// what a shiny thing sees round itself: the studio above, white ground below, the lit tree beside it
 float3 Around(float3 W, float3 d, float a)
 {
     float3 c = Studio(d, a) * lerp(1, .55, SkyAt.w); float down = smoothstep(.10 + a * .5, -.25 - a * .5, d.z); float3 snow = float3(.62, .70, .86) * Day() * .9 + Mean() * Tree2.w * Tree3.w * .5 + Sky.rgb * .35; c = lerp(c, snow, down * saturate(Snow.w * .2) * .85);
-    float3 t = Tree.xyz + float3(0, 0, 55) - W; float n2 = dot(t, t); float hid = saturate(dot(normalize(t), d) * 1.6 - .5) * Night.x * saturate(1 - n2 / 9000); c = lerp(c, float3(.012, .026, .018) + Mean() * Tree2.w * Tree3.w * .06, hid * .9); return c;
+    float3 t = Tree.xyz + float3(0, 0, 55 * Grow.y) - W; float n2 = dot(t, t) / (Grow.x * Grow.y); float hid = saturate(dot(normalize(t), d) * 1.6 - .5) * Night.x * saturate(1 - n2 / 9000); c = lerp(c, float3(.012, .026, .018) + Mean() * Tree2.w * Tree3.w * .06, hid * .9); return c;
 }
 /// the shadows of those who stand here fall to the right and away from us; the farther from the feet the softer
 float Shadow(float3 p)
@@ -63,8 +63,8 @@ struct Floor { float Sky, Key, Rim, Star; float3 G; };
 Floor OnFloor(float2 p)   // the light on the snow round the tree, counted in Houdini
 {
     if (Night.x <= 0) { Floor unlit; unlit.Sky = unlit.Key = unlit.Rim = 1; unlit.Star = 0; unlit.G = 0; return unlit; }
-    float2 u = clamp((p - Tree.xy - float2(-100, -34)) / float2(200, 90), 0, 1) * float2(80, 36); float2 i = min(floor(u), float2(79, 35)), f = u - i; uint at = (uint)(i.y * 81 + i.x); float4 v[3]; [unroll] for (int k = 0; k < 3; ++k) { uint o = at + k * 2997; v[k] = lerp(lerp(Carpet[o], Carpet[o + 1], f.x), lerp(Carpet[o + 81], Carpet[o + 82], f.x), f.y); }
-    float g[5] = { v[1].x, v[1].y, v[1].z, v[1].w, v[2].x }; Floor r; float2 e = (p - Tree.xy) / float2(100, 80); float in_ = Night.x * smoothstep(1, .7, length(e)); r.Sky = lerp(1, v[0].x, in_); r.Key = lerp(1, v[0].y, in_); r.Rim = lerp(1, v[0].z, in_); r.Star = v[0].w * in_; r.G = Bunch(g) * Tree2.w * Tree3.w * Night.x; return r;
+    float2 u = clamp(((p - Tree.xy) / Grow.x - float2(-100, -34)) / float2(200, 90), 0, 1) * float2(80, 36); float2 i = min(floor(u), float2(79, 35)), f = u - i; uint at = (uint)(i.y * 81 + i.x); float4 v[3]; [unroll] for (int k = 0; k < 3; ++k) { uint o = at + k * 2997; v[k] = lerp(lerp(Carpet[o], Carpet[o + 1], f.x), lerp(Carpet[o + 81], Carpet[o + 82], f.x), f.y); }
+    float g[5] = { v[1].x, v[1].y, v[1].z, v[1].w, v[2].x }; Floor r; float2 e = (p - Tree.xy) / Grow.x / float2(100, 80); float in_ = Night.x * smoothstep(1, .7, length(e)); r.Sky = lerp(1, v[0].x, in_); r.Key = lerp(1, v[0].y, in_); r.Rim = lerp(1, v[0].z, in_); r.Star = v[0].w * in_; r.G = Bunch(g) * Tree2.w * Tree3.w * Night.x; return r;
 }
 
 // ---------------------------------------------------------------- things
@@ -89,10 +89,36 @@ float3 White(float3 W, float3 N, float rough, float ao, float3 albedo, float key
 }
 float Glitter(float3 p, float3 N, float t) { float2 q = float2(p.x + p.z * .4, p.y * 1.4 + p.z) * 1.15; float2 c = floor(q); float h = Hash(c), a = frac(h * 91.7 + t * (.05 + .05 * h)); float2 f = frac(q) - .5; return step(.90, h) * smoothstep(.10, .0, abs(a - .5)) * smoothstep(.42, .1, length(f)); }
 void Box(float2 px, float in_) { if (in_ > .5 && Cut.w > 0 && dot(Cut.xy, px) + Cut.z < 0) discard; }
+static const float3 Glass[8] = { float3(.93, .045, .06), float3(1.0, .60, .13), float3(.93, .95, 1.0), float3(.05, .20, .92), float3(.04, .58, .20), float3(.48, .10, .78), float3(1.0, .42, .30), float3(.05, .62, .72) };
+/// what a ball of silvered glass sees, sharply: lamps of the studio, the snow to the horizon with the shadow of the tree and the light of the garland, the needles behind it, the three pets, the star, the fire in the sky
+float3 Mirror(float3 W, float3 R)
+{
+    float lit = Tree2.w * Tree3.w, day = Day(); float3 c = Studio(R, .03) * lerp(1, .5, SkyAt.w) * (.55 + .45 * day);
+    if (R.z < 0) { float t = max(W.z - 6, 1) / max(-R.z, .004); float3 p = W + R * t; float2 e = p.xy - Tree.xy; float r = length(e) / (54 * Grow.x); float3 snow = float3(.74, .84, 1.02) * day * lerp(.30, 1, smoothstep(.35, 1.3, r)) + Mean() * lit * 1.1 / (1 + r * r * .8) + Sky.rgb * .5; snow *= .86 + .28 * Noise(p.xy * .11); c = lerp(c, lerp(snow, float3(.20, .25, .36) * day, saturate(t / 900)), smoothstep(0, .05, -R.z) * saturate(Snow.w * .3)); }
+    { float3 q = Tree.xyz + float3(0, 0, W.z - Tree.z + 6) - W; q.z *= .4; float hid = smoothstep(.18, .52, dot(normalize(q), R)) * Night.x; float n = Noise(float2(atan2(R.x, R.y) * 13, R.z * 17) + W.xz * .3); c = lerp(c, (float3(.012, .040, .020) * (.4 + 1.5 * n) * (.5 + day)) + Mean() * lit * .10 * n, hid); }
+    [unroll] for (int k = 0; k < 3; ++k)
+    {   // rover, Navigator, robot: a rounded body each, enough for a picture of a few pixels
+        if (Cast[k].y <= Cast[k].x) continue; float3 r = float3(Blob[k].z * .92, Blob[k].z * .8, (Cast[k].y - Cast[k].x) * .5), o = (W - float3(Blob[k].xy, 4 + (Cast[k].x + Cast[k].y) * .5)) / r, d = R / r; float A = dot(d, d), B = dot(o, d), D = B * B - A * (dot(o, o) - 1); if (B >= 0 || D <= 0) continue; float3 N = o + d * (-B - sqrt(D)) / A; float soft = saturate(D / A * 5);
+        float3 body = k == 0 ? (N.z > .25 || N.x * -Tree.x > .1 ? float3(.80, .82, .85) : float3(.05, .055, .07)) : k == 1 ? lerp(float3(.36, .19, .09), float3(.75, .72, .66), step(.1, N.z)) : lerp(float3(.82, .85, .90), float3(.03, .05, .08), step(abs(N.z - .15), .30) * step(N.y, 0)); N = normalize(N / r); float3 s = body * (.28 + 1.5 * saturate(dot(N, Key)) * day + Mean() * lit * .5 * saturate(.6 - N.x * sign(Blob[k].x - Tree.x)));
+        if (k == 2) s += float3(.10, 1.3, 1.9) * step(abs(N.z - .15), .12) * step(N.y, -.5); c = lerp(c, s, soft);
+    }
+    float3 star = normalize(Tree.xyz + float3(0, -6, 124 * Grow.y) - W), fire = normalize(SkyAt.xyz - W); c += float3(3.6, 2.2, .8) * Grow.w * pow(saturate(dot(R, star)), 220) + Sky.rgb * (pow(saturate(dot(R, fire)), 90) * 9 + pow(saturate(dot(R, fire)), 9) * .8); return c;
+}
+float4 GlassShade(IOut i)
+{   // E.x: colour + 16 * finish; the metal cap begins at z = .98, where the glass ends
+    float3 Ng = normalize(i.N), N = Ng, V = float3(0, -Look.y, Look.x), a, b; uint kind = (uint)(i.E.x + .5), fin = kind / 16; float3 tint = Glass[kind % 8]; float rough = .03, frost = 0; if (dot(N, V) < 0) N = -N;
+    if (i.O.z > .97) { tint = float3(1.0, .72, .28); rough = .16; N = normalize(N + float3(sin(atan2(i.O.y, i.O.x) * 22) * .25, 0, 0)); }
+    else if (fin == 1) { float band = abs(frac(i.O.z * 1.9 + .25) - .5), wave = sin(atan2(i.O.y, i.O.x) * 12) * .045; float g = smoothstep(.115, .085, abs(band - .25 + wave)); tint = lerp(tint, float3(1.0, .66, .20), g); rough = lerp(rough, .34, g); }
+    else if (fin == 2) { float2 u = float2(atan2(i.O.y, i.O.x) * 6, i.O.z * 7); frost = smoothstep(-.05, .75, i.O.z + (Noise(u) - .5) * .9) * .9; }
+    float3 R = reflect(-V, N); float nv = saturate(dot(N, V)), f = pow(1 - nv, 5); Near(i.W, N, R, rough, a, b); float under = .62 + .38 * saturate(.7 - Ng.z * .5 + (Ng.y < 0 ? .3 : 0));
+    float3 see = Mirror(i.W, R) + b * 2.6; if (rough > .1) see = lerp(see, Around(i.W, R, rough), saturate(rough * 3)); float3 c = see * lerp(tint, 1, f * .7) * .92 + tint * (a * .10 + Glow(i.W, N) * .06); /* silver behind coloured glass */
+    c += (Studio(R, .02) * .5 + b) * (.04 + .5 * f); c *= under; if (i.E.z > 7.5) { float w = Hash(floor(N.xz * 23) + floor(Cam.w * 2.5)); c = c * (.75 + .5 * w) + tint * step(.93, w) * (1.2 + 2.5 * Tree2.w * Tree3.w); } /* cut glass: now one face flashes, now another */
+    if (frost > 0) { float g = saturate(frost); c = lerp(c, White(i.W, normalize(N + float3(0, 0, .3)), .8, .9, .95, .8, a * .6), g * .85) + Glitter(i.O * 9, N, Cam.w) * g * 2; } float m = max(c.r, max(c.g, c.b)); return float4(c * min(1, 3.0 / max(m, .01)), 1) * i.E.y;
+}
 float4 PSItem(IOut i) : SV_Target
 {
     Box(i.Pos.xy, i.E.w);
-    float3 Ng = normalize(i.N), base = BC.Sample(Smp, i.UV).rgb, orm = ORM.Sample(Smp, i.UV).rgb, n = NT.Sample(Smp, i.UV).xyz * 2 - 1; n.y = -n.y; float3 T = normalize(i.T.xyz - Ng * dot(Ng, i.T.xyz)), B = cross(Ng, T) * i.T.w, N = normalize(T * n.x + B * n.y + Ng * n.z); int k = (int)(i.E.z + .5); float al = i.E.y;
+    float3 Ng = normalize(i.N), base = BC.Sample(Smp, i.UV).rgb, orm = ORM.Sample(Smp, i.UV).rgb, n = NT.Sample(Smp, i.UV).xyz * 2 - 1; n.y = -n.y; float3 T = normalize(i.T.xyz - Ng * dot(Ng, i.T.xyz)), B = cross(Ng, T) * i.T.w, N = normalize(T * n.x + B * n.y + Ng * n.z); int k = (int)(i.E.z + .5); float al = i.E.y; if (k >= 7) return GlassShade(i);
     if (k == 1) { float big = saturate(i.E.x); float2 u = float2(i.O.x + i.O.y, i.O.z) * lerp(.06, .15, big); float3 s = Ground.Sample(Smp, u).rgb; float4 g4 = GroundN.Sample(Smp, u); N = normalize(lerp(N + Ng * .8, normalize(i.O) * .001 + N * .55 + Ng * .9, big) + float3(g4.x * 2 - 1, 0, 1 - g4.y * 2) * .55 * big); return float4(White(i.W, N, .8, orm.r, lerp(.84, 1, s), 1, Glow(i.W, N) * 1.1) + Glitter(i.O * 1.5, N, Cam.w) * 1.6, 1) * al; } // snow
     if (k == 2) { float2 u = float2(atan2(i.O.y, i.O.x) / PI * 1.0, i.O.z * .05); base = Pic.Sample(Smp, u).rgb; float4 r = PicN.Sample(Smp, u); r.xy = r.xy * 2 - 1; float3 side = normalize(cross(float3(0, 0, 1), Ng)); N = normalize(Ng * r.z + side * r.x * 1.3 - float3(0, 0, 1) * r.y * 1.3); return float4(Shade(i.W, N, base, .82, 0, saturate(r.a * 1.4) * .55, 0), 1) * al; } // bark
     if (k == 4) { float a = atan2(i.O.x, i.O.z), y = -i.O.y; float ring = Noise(float2(y * 34, a * 1.3 + 5)), fine = Noise(float2(y * 90, a * 5)); base = lerp(float3(.80, .20, .025), float3(.95, .36, .05), ring) * lerp(.72, 1.05, fine) * lerp(.75, 1, smoothstep(0, .12, y)); base = lerp(base, float3(.30, .10, .03), step(.80, ring) * step(.5, fine) * .7); N = normalize(Ng + float3(0, (ring - .5) * .35, 0)); return float4(Shade(i.W, N, base, .50, 0, 1, .10), 1) * al; } // the carrot
@@ -104,14 +130,15 @@ float4 PSItem(IOut i) : SV_Target
 // ---------------------------------------------------------------- the tree: the branches lie along the trunk while it is folded
 float3 Turn(float3 v, float3 ax, float a) { float s = sin(a), c = cos(a); return v * c + cross(ax, v) * s + ax * dot(ax, v) * (1 - c); }
 float3 Fold(float3 v, Branch b) { if (b.El > 1.4) return v; float3 ax = float3(-sin(b.Az), cos(b.Az), 0); float up = (1.42 - b.El) * Tree.w; return Turn(v, -ax, up) * lerp(1, .82, Tree.w); }
-float3 Stand(float3 p) { p *= Tree2.x; float s = sin(Tree2.y), c = cos(Tree2.y); return Tree.xyz + float3(p.x * c + p.z * s, p.y, p.z * c - p.x * s); }
+float3 Spin(float3 p, float a) { float s = sin(a), c = cos(a); return float3(p.x * c - p.y * s, p.x * s + p.y * c, p.z); }
+float3 Stand(float3 p) { p *= Tree2.x * Grow.xxy; float s = sin(Tree2.y), c = cos(Tree2.y); return Tree.xyz + float3(p.x * c + p.z * s, p.y, p.z * c - p.x * s); }
 struct TOut { float4 Pos : SV_Position; float2 UV : TEXCOORD0; float3 W : TEXCOORD1; float3 N : NORMAL; float3 L : COLOR0; float4 X : COLOR1; /* sky, key, rim, star */ float3 D : TANGENT; nointerpolation float Seed : TEXCOORD2; };
 TOut VSTwig(uint v : SV_VertexID, uint n : SV_InstanceID)
 {
-    static const float2 Q[6] = { float2(0, -1), float2(1, -1), float2(0, 1), float2(0, 1), float2(1, -1), float2(1, 1) }; Card c = Cards[n / 2]; Branch b = Branches[(uint)c.Branch]; float2 q = Q[v]; float3 d = normalize(c.D), a = normalize(cross(d, float3(.13, .21, .97))), e = cross(a, d); float t = c.Seed * 1.2 + (n & 1) * PI / 2 + .35; float3 s = a * cos(t) + e * sin(t);
-    float sway = sin(Cam.w * 1.3 + c.Branch) * .006 * length(c.P + c.D); float3 l = c.P + c.D * q.x * 1.06 - d * .3 + s * q.y * c.Wide * .5 * lerp(1, .6, Tree.w); l.z += sway; TOut o; o.W = Stand(b.P + Fold(l, b)); o.Pos = Project(o.W); o.UV = float2(.012 + q.x * .976, .5 + q.y * .5);
+    static const float2 Q[6] = { float2(0, -1), float2(1, -1), float2(0, 1), float2(0, 1), float2(1, -1), float2(1, 1) }; uint own = (uint)F0.w, layer = n < own ? 0 : 1; n -= layer * own; Card c = Cards[n / 2]; Branch b = Branches[(uint)c.Branch]; float2 q = Q[v]; float3 d = normalize(c.D), a = normalize(cross(d, float3(.13, .21, .97))), e = cross(a, d); float t = c.Seed * 1.2 + (n & 1) * PI / 2 + .35; float3 s = a * cos(t) + e * sin(t);
+    float sway = sin(Cam.w * 1.3 + c.Branch) * .006 * length(c.P + c.D); float3 l = c.P + c.D * q.x * 1.06 - d * .3 + s * q.y * c.Wide * .5 * lerp(1, .6, Tree.w); l.z += sway; TOut o; if (layer && ((uint)c.Branch % 2 || Grow.z < .02 || b.El > 1.4)) { o = (TOut)0; o.Pos = float4(2, 2, 2, 1); return o; } float turn_ = layer ? .31 : 0, out1 = layer ? .97 * (.35 + .65 * Grow.z) : 1; float3 at = b.P + Fold(l, b) * out1 + float3(0, 0, layer * 2.6); o.W = Stand(Spin(at, turn_)); o.Pos = Project(o.W); o.UV = float2(.012 + q.x * .976, .5 + q.y * .5);
     float3 out_ = normalize(float3(b.P.xy + l.xy, 9)); o.N = normalize(Fold(cross(d, s), b)); if (o.N.y > 0) o.N = -o.N; o.N = normalize(o.N * .75 + out_ * .65 + float3(0, -.12, .1)); float h = LitAt(b.P.z + l.z); float g[5]; [unroll] for (int i = 0; i < 5; ++i) g[i] = lerp(c.A[4 + i], c.B[4 + i], q.x);
-    o.L = Bunch(g) * h * step(.98, Tree3.z); o.X = lerp(float4(c.A[0], c.A[1], c.A[2], c.A[3]), float4(c.B[0], c.B[1], c.B[2], c.B[3]), q.x); o.X = lerp(o.X, float4(.45, .7, .7, 0), Tree.w); o.D = Fold(d, b); o.Seed = c.Seed; return o;
+    o.L = Bunch(g) * h * step(.98, Tree3.z); o.X = lerp(float4(c.A[0], c.A[1], c.A[2], c.A[3]), float4(c.B[0], c.B[1], c.B[2], c.B[3]), q.x); o.X = lerp(o.X, float4(.45, .7, .7, 0), Tree.w); o.D = Fold(d, b); if (layer) { o.D = Spin(o.D, turn_); o.N = Spin(o.N, turn_); o.X.xy *= .9; } o.Seed = c.Seed; return o;
 }
 struct Cov { float4 C : SV_Target; uint M : SV_Coverage; };
 Cov PSTwig(TOut i)
@@ -139,13 +166,13 @@ LOut VSLump(uint v : SV_VertexID, uint n : SV_InstanceID)
 float4 PSLump(LOut i) : SV_Target { float3 N = normalize(i.N), n = GroundN.Sample(Smp, i.W.xz * .07).xyz * 2 - 1; N = normalize(N + float3(n.x, 0, -n.y) * .5); return float4(White(i.W, N, .8, i.X.x * saturate(N.z * .5 + .75), .95, i.X.y, i.L) + Glitter(i.W * 1.4, N, Cam.w) * .8, 1); }
 
 // wire, bulbs and the light round them
-float3 LampAt(uint i) { float4 l = Lamps[i]; return Stand(l.xyz); }
+float3 LampAt(uint i) { float4 l = Lamps[i % (uint)LAMPS]; return Stand(i < (uint)LAMPS ? l.xyz : Spin(l.xyz * float3(.96, .96, 1), 2.1) + float3(0, 0, 3.1)); } /* the second garland, warm white, wakes up as the tree grows */
 struct WOut { float4 Pos : SV_Position; float2 UV : TEXCOORD0; nointerpolation float4 C : COLOR0; };
 WOut VSWire(uint v : SV_VertexID, uint n : SV_InstanceID) { float s = (v >> 1) / 6.0; float3 a = LampAt(n), b = LampAt(n + 1); float3 m = (a + b) / 2; float2 r = normalize(m.xy - Tree.xy); float3 c = lerp(a, b, s); c.z -= 5 * s * (1 - s) * 2.2; c.xy += r * 6 * s * (1 - s) * 1.6; float2 p = Px(c), d = normalize(Px(b) - Px(a) + 1e-4); p += float2(-d.y, d.x) * ((v & 1) - .5) * max(.8, .28 * Cam.z); WOut o; o.UV = float2(v & 1, s); o.C = float4(.02, .05, .03, step((n + 1) / (LAMPS - 1), Tree3.z)); o.Pos = Project(c); o.Pos.xy = Clip(p, 0).xy; if (o.C.a < .5) o.Pos = float4(2, 2, 2, 1); return o; }
 float4 PSWire(WOut i) : SV_Target { return float4(i.C.rgb, 1); }
 WOut VSBulb(uint v : SV_VertexID, uint n : SV_InstanceID)
 {
-    float2 q = float2(v & 1, v >> 1) * 2 - 1; float4 l = Lamps[n]; float3 w = LampAt(n); uint k = (uint)l.w; float on = LitAt(l.z) * Bulb[k].w * (.82 + .18 * sin(Cam.w * (5 + 3 * Hash1(n)) + n)); float r = F0.x > .5 ? (1.6 + 5.2 * on) * F0.y * (.75 + .5 * Hash1(n * 1.7)) : 1.02; float2 p = Px(w) + q * r * Cam.z; WOut o; o.Pos = Project(w + float3(0, -2.2, 0)); o.Pos.xy = Clip(p, 0).xy; o.UV = q; o.C = float4(Bulb[k].rgb, on); if (n / LAMPS > Tree3.z || F0.x > .5 && on < .02) o.Pos = float4(2, 2, 2, 1); return o;
+    float2 q = float2(v & 1, v >> 1) * 2 - 1; float4 l = Lamps[n % (uint)LAMPS]; float3 w = LampAt(n); bool more = n >= (uint)LAMPS; uint k = more ? 0 : (uint)l.w; float on = LitAt(l.z) * Bulb[k].w * (.82 + .18 * sin(Cam.w * (5 + 3 * Hash1(n)) + n)) * (more ? Grow.z * (.30 + .9 * step(.45, Hash(float2(n, floor(Cam.w * 1.7 + Hash1(n) * 9))))) : 1); float r = F0.x > .5 ? (1.6 + 5.2 * on) * F0.y * (.75 + .5 * Hash1(n * 1.7)) : more ? .72 * Grow.z : 1.08; float2 p = Px(w) + q * r * Cam.z; WOut o; o.Pos = Project(w + float3(0, -2.2, 0)); o.Pos.xy = Clip(p, 0).xy; o.UV = q; o.C = float4(Bulb[k].rgb, on); if (!more && n / LAMPS > Tree3.z || more && Grow.z < .02 || F0.x > .5 && on < .02) o.Pos = float4(2, 2, 2, 1); return o;
 }
 float4 PSBulb(WOut i) : SV_Target
 {
@@ -155,24 +182,24 @@ float4 PSBulb(WOut i) : SV_Target
 
 // ---------------------------------------------------------------- the drift
 static const float FAR = 30; /* so many centimetres behind the pets the snow ends */
-float Drift(float2 p)
+float Drift(float2 at)
 {   // first specks where the wind lays it, then they join, then it heaps up; the far edge goes back slowly, so the snow rises from the feet
-    float g = Snow.w, n = Noise(p * float2(.021, .05) + 7) * .62 + Noise(p * float2(.058, .09) + 31) * .28 + Noise(p * .17) * .10, wide = Noise(float2(p.x * .013 + 3, 5.5)), lip = Noise(float2(p.x * .047 + 11, 2.5)) * .65 + Noise(float2(p.x * .13, 8.5)) * .35;
+    float2 p = at + float2(Crowd.z, 0); float g = Snow.w, n = Noise(p * float2(.021, .05) + 7) * .62 + Noise(p * float2(.058, .09) + 31) * .28 + Noise(p * .17) * .10, wide = Noise(float2(p.x * .013 + 3, 5.5)), lip = Noise(float2(p.x * .047 + 11, 2.5)) * .65 + Noise(float2(p.x * .13, 8.5)) * .35, ripple = Noise(p * float2(.22, .75) + 17) - .5; p = at;
     float side = saturate((Wide.x - abs(p.x - Wide.w) + (n - .5) * min(60, Wide.x * .3)) / min(95, Wide.x * .72)); side = side * side * (3 - 2 * side) * smoothstep(0, 34, Wide.x - abs(p.x - Wide.w)); float hill = (p.x - Wide.w) / (Wide.x * .52), heap = Wide.x < 100 ? .5 + 1.1 * exp(-hill * hill) : .50 + 2.1 * wide * wide; /* a little heap or a long drift */ float far = lerp(3, FAR, saturate(g / 5)) + (lip - .5) * 13, back = saturate((far - p.y) / 22), fr = saturate((p.y + Look.z + 1) / 10), front = sqrt(saturate(fr * (2 - fr))), keep = .15 + .85 * saturate((p.y + Look.z) / 8); back = back * back * (3 - 2 * back);
-    float cover = saturate(g * .95 + .35 - 1.7 * (1 - n) - (1 - side) * (1.5 + .25 * g)); cover = cover * cover * (3 - 2 * cover); float h = g * side * (.4 + .6 * front) * back * cover * (.30 + 1.05 * n) * heap; h += cover * min(g, 4) * .055 * (Noise(p * float2(.22, .75) + 17) - .5) * side * back; /* ripples of the wind */
+    float cover = saturate(g * .95 + .35 - 1.7 * (1 - n) - (1 - side) * (1.5 + .25 * g)); cover = cover * cover * (3 - 2 * cover); float h = g * side * (.4 + .6 * front) * back * cover * (.30 + 1.05 * n) * heap; h += cover * min(g, 4) * .055 * ripple * side * back; /* ripples of the wind */
     [unroll] for (int i = 0; i < 8; ++i) { float2 d = (p - Blob[i].xy) / max(Blob[i].z, 1); float r2 = dot(d, d * float2(1, 7)), rimDistance = sqrt(r2) - 1.35; h += keep * cover * side * g * Blob[i].w * (.50 * exp(-rimDistance * rimDistance * 7) - .60 * exp(-r2 * 1.3)); } float low = 0, rim = 0; [loop] for (int j = 0; j < (int)Crowd.x; ++j) { float2 d = (p - Step[j].xy) / Step[j].z; d.y *= .8; float r = length(d) + (n - .5) * .5; low = max(low, Step[j].w * smoothstep(1.30, .75, r)); rim = max(rim, Step[j].w * exp(-(r - 1.55) * (r - 1.55) * 9)); }
     h = h * (1 - .72 * low) + rim * (1 - low) * cover * sqrt(side) * min(.24 * g, 1.7) * keep; return max(h, 0);
 }
 struct GOut { float4 Pos : SV_Position; float3 W : TEXCOORD0; float3 N : NORMAL; };
-GOut VSDrift(uint v : SV_VertexID)
+GOut VSDrift(uint v : SV_VertexID, uint piece : SV_InstanceID)
 {
-    uint2 a = uint2(v % 261, v / 261); float2 y = Look.w > .5 ? float2(-Look.z, Crowd.y) : float2(Crowd.y - 5, FAR + 7); float2 p = float2(Wide.w + (a.x / 260.0 * 2 - 1) * Wide.x, lerp(y.x, y.y, a.y / 18.0)); float h = Drift(p); GOut o; o.W = float3(p, h); if (Look.w > .5 && a.y == 0) o.W.z = -6; float e = 1.6; o.N = normalize(float3((h - Drift(p + float2(e, 0))) * 1.9, (h - Drift(p + float2(0, e))) * 1.5, e)); o.Pos = Project(o.W); return o;
+    uint2 a = uint2(v % 261, v / 261); float2 y = Look.w > .5 ? float2(-Look.z, Crowd.y) : float2(Crowd.y - 5, FAR + 7); float2 p = float2(Wide.w + ((piece * 260 + a.x) / (260.0 * F0.x) * 2 - 1) * Wide.x, lerp(y.x, y.y, a.y / 18.0)); float h = Drift(p); GOut o; o.W = float3(p, h); if (Look.w > .5 && a.y == 0) o.W.z = -6; float e = 1.6; o.N = normalize(float3((h - Drift(p + float2(e, 0))) * 1.9, (h - Drift(p + float2(0, e))) * 1.5, e)); o.Pos = Project(o.W); return o;
 }
 float4 PSDrift(GOut i) : SV_Target
 {
-    float2 u = float2(i.W.x, i.W.y * 1.6 + i.W.z * 1.3) * .018; float3 s = Ground.Sample(Smp, u).rgb, s2 = Ground.Sample(Smp, u * 3.7 + .3).rgb; float4 n1 = GroundN.Sample(Smp, u), n2 = GroundN.Sample(Smp, u * 3.7 + .3); float h = dot(s, .33) * .6 + dot(s2, .33) * .4; float2 t = (n1.xy * 2 - 1) * .75 + (n2.xy * 2 - 1) * .55; float3 N = normalize(i.N + float3(t.x, -t.y * .7, 0));
+    float2 u = float2(i.W.x + Crowd.z, i.W.y * 1.6 + i.W.z * 1.3) * .018; float3 s = Ground.Sample(Smp, u).rgb, s2 = Ground.Sample(Smp, u * 3.7 + .3).rgb; float4 n1 = GroundN.Sample(Smp, u), n2 = GroundN.Sample(Smp, u * 3.7 + .3); float h = dot(s, .33) * .6 + dot(s2, .33) * .4; float2 t = (n1.xy * 2 - 1) * .75 + (n2.xy * 2 - 1) * .55; float3 N = normalize(i.N + float3(t.x, -t.y * .7, 0));
     float dark = 0; [unroll] for (int k = 0; k < 8; ++k) { float2 d = (i.W.xy - Blob[k].xy) / max(Blob[k].z * 1.12, 1); dark = max(dark, saturate(Blob[k].w) * exp(-dot(d, d * float2(1, 2.2)) * 1.1)); } [loop] for (int j = 0; j < (int)Crowd.x; ++j) { float2 d = (i.W.xy - Step[j].xy) / Step[j].z; d.y *= .8; float r = length(d - float2(.25, .1)); dark = max(dark, Step[j].w * .95 * smoothstep(1.65, .5, r)); } /* close to the feet it is dark */
-    Floor f = OnFloor(i.W.xy); float key = Shadow(i.W) * f.Key, hollow = saturate(.55 + (n1.a * .6 + n2.a * .4 - .5) * 2.4 + .3); float3 g = f.G * 34 * saturate(.6 + .6 * N.z); float2 away = i.W.xy - Tree.xy; g += Mean() * Tree2.w * Tree3.w * .30 * exp(-dot(away, away) / 7200) * saturate(.55 - dot(N.xy, normalize(away + .01)) * .9);
+    Floor f = OnFloor(i.W.xy); float key = Shadow(i.W) * f.Key, hollow = saturate(.55 + (n1.a * .6 + n2.a * .4 - .5) * 2.4 + .3); float3 g = f.G * 34 * saturate(.6 + .6 * N.z); float2 away = i.W.xy - Tree.xy; g += Mean() * Tree2.w * Tree3.w * .30 * exp(-dot(away, away) / (7200 * Grow.x * Grow.y)) * saturate(.55 - dot(N.xy, normalize(away + .01)) * .9);
     g += float3(2.6, 1.7, .7) * F0.z * min(f.Star, .6) * .5; float3 c = White(i.W, N, .8, (1 - .72 * dark) * f.Sky * hollow, lerp(.80, 1.0, saturate(h * 1.5 - .4)), key * (1 - .6 * dark), g) * lerp(1, float3(.60, .68, .84), dark * .7); float gl = Glitter(i.W, N, Cam.w); c += gl * (2.4 * key * Day() + g * 5 + Sky.rgb * 2) * (1 - dark);
     float thick = Drift(float2(i.W.x, Look.w > .5 ? max(i.W.y, -Look.z + 5) : i.W.y)); if (Look.w > .5) thick = max(thick, i.W.z); float a = smoothstep(.10, .62, thick + (h - .6) * .9) * saturate(thick * 5 - .2); return float4(c * a, a);
 }
@@ -198,7 +225,7 @@ float2 Air(float3 p) { return F0.xy + float2(p.x + p.z * F5.x, -p.z - p.y * .06)
 struct POut { float4 Pos : SV_Position; float2 UV : TEXCOORD0; nointerpolation float4 C : COLOR0; nointerpolation float2 K : TEXCOORD1; };
 POut VSFire(uint v : SV_VertexID, uint n : SV_InstanceID)
 {   // F0: x, y, pixels in a metre, time; F1: first colour, how it ends; F2: second colour, seconds of the trail; F3: first spark, count, keys, first key; F4: keys in a second, size, brightness, shutter; F5: slant, gold of the trail
-    static const float SEG = 13; Spark s = Sparks[(uint)F3.x + n]; float age = F0.w - s.Birth, life = max(s.Life, .01), u = age / life; POut o; o.UV = 0; o.C = 0; o.K = 0; o.Pos = float4(2, 2, 2, 1); float tail = max(F4.w, F2.w * (.55 + .9 * s.Seed)); if (F0.w < 0 || age < 0 || age > life + tail) return o;
+    static const float SEG = 13; Spark s = Sparks[(uint)F3.x + n]; float age = F0.w - s.Birth, life = max(s.Life, .01), u = age / life; POut o; o.UV = 0; o.C = 0; o.K = 0; o.Pos = float4(2, 2, 2, 1); if (F6.x != 0 && Track(n, F0.w * F4.x).y * F6.x < 0) return o; float tail = max(F4.w, F2.w * (.55 + .9 * s.Seed)); if (F0.w < 0 || age < 0 || age > life + tail) return o;
     float k = (v >> 1) / SEG, back = min(tail, age) * k * k * .35 + min(tail, age) * k * .65; float t = F0.w - back, born = saturate((t - s.Birth) / life); float e = min(tail, age) / SEG * .5 + .002; float2 p = Air(Track(n, t * F4.x)), a = Air(Track(n, min(t + e, F0.w) * F4.x)), b = Air(Track(n, max(t - e, s.Birth) * F4.x)), d = a - b; float l = length(d); d = l > .02 ? d / l : float2(0, 1);
     float w = max(s.Size * F4.y * lerp(1, .42, k), .85 * Wide.y); float side = (v & 1) * 2.0 - 1; if (k == 0) p += d * w * .5; o.Pos = Clip(p + float2(-d.y, d.x) * side * w, 0); o.UV = float2(k, side);
     float3 head = lerp(F1.rgb, F2.rgb, smoothstep(.36, .64, born + (s.Seed - .5) * .25)); head = lerp(float3(3.6, 3.2, 2.6), head, saturate(born * 9)); float3 gold = float3(1.9, .95, .30), c = lerp(head, lerp(head, gold, F5.y), smoothstep(.04, .55, k)); c = lerp(c, float3(1.5, .5, .10), saturate((born - .70) * 3) * F1.w);
@@ -214,7 +241,7 @@ POut VSEmber(uint v : SV_VertexID, uint n : SV_InstanceID)
 }
 float4 PSEmber(POut i) : SV_Target { float g = exp(-dot(i.UV, i.UV) * 3.6) - .027; return float4(i.C.rgb * max(g, 0), 0); }
 /// powder: soft white grains that do not shine
-POut VSPowder(uint v : SV_VertexID, uint n : SV_InstanceID) { Spark s = Sparks[(uint)F3.x + n]; float t = F0.w, u = (t - s.Birth) / max(s.Life, .01); POut o; o.UV = 0; o.C = 0; o.K = 0; o.Pos = float4(2, 2, 2, 1); if (u < 0 || u > 1) return o; float3 w = Track(n, t * F4.x); w.x *= F1.w; float2 p = Air(w), q = float2(v & 1, v >> 1) * 2 - 1; float r = s.Size * F4.y * (1 + 1.6 * u); r = max(r, .8 * Wide.y); o.Pos = Clip(p + q * r, 0); o.UV = q; o.C = float4(F1.rgb, F4.z * pow(1 - u, 1.4)); return o; }
+POut VSPowder(uint v : SV_VertexID, uint n : SV_InstanceID) { Spark s = Sparks[(uint)F3.x + n]; float t = F0.w, u = (t - s.Birth) / max(s.Life, .01); POut o; o.UV = 0; o.C = 0; o.K = 0; o.Pos = float4(2, 2, 2, 1); if (u < 0 || u > 1) return o; float3 w = Track(n, t * F4.x); w.x *= F1.w; if (F6.x != 0 && w.y * F6.x < 0) return o; float2 p = Air(w), q = float2(v & 1, v >> 1) * 2 - 1; float r = s.Size * F4.y * (1 + 1.6 * u); r = max(r, .8 * Wide.y); o.Pos = Clip(p + q * r, 0); o.UV = q; o.C = float4(F1.rgb, F4.z * pow(1 - u, 1.4)); return o; }
 float4 PSPowder(POut i) : SV_Target { float g = saturate(exp(-dot(i.UV, i.UV) * 3) * 1.15 - .06) * i.C.a; return float4(i.C.rgb * g * Day() + Sky.rgb * g * .15, g); }
 struct COut { float4 Pos : SV_Position; float3 N : NORMAL; nointerpolation float4 C : COLOR0; float3 W : TEXCOORD0; nointerpolation float2 K : TEXCOORD1; /* foil, how blurred */ float2 UV : TEXCOORD2; };
 static const float3 Tone[8] = { float3(.80, .035, .05), float3(.92, .50, .06), float3(.05, .20, .78), float3(.04, .46, .16), float3(.86, .12, .36), float3(.86, .86, .88), float3(.36, .10, .66), float3(.94, .62, .20) };
@@ -257,10 +284,15 @@ float4 PSRibbon(ROut i) : SV_Target
 
 // ---------------------------------------------------------------- smoke, light, sparks of electricity
 struct SOut { float4 Pos : SV_Position; float2 UV : TEXCOORD0; nointerpolation float4 A : TEXCOORD1; nointerpolation float4 C : COLOR0; };
-SOut VSPuff(uint v : SV_VertexID, uint n : SV_InstanceID) { float2 q = float2(v & 1, v >> 1) * 2 - 1; float a = M1[n].x; SOut o; o.Pos = Clip(M0[n].xy + float2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a)) * M0[n].z, 0); o.UV = q * .5 + .5; o.A = float4(M0[n].w, M1[n].y, a, 0); o.C = M2[n]; return o; }
+SOut VSPuff(uint v : SV_VertexID, uint n : SV_InstanceID) { float2 q = float2(v & 1, v >> 1) * 2 - 1, u_ = q; float a = M1[n].x; if (M1[n].w > 0) q.y *= M1[n].w; SOut o; o.Pos = Clip(M0[n].xy + float2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a)) * M0[n].z, 0); o.UV = u_ * .5 + .5; o.A = float4(M0[n].w, M1[n].y, a, 0); o.C = M2[n]; return o; }
 float4 PSPuff(SOut i) : SV_Target { float f = clamp(i.A.x, 1, 14.99); int k = (int)f; float2 u0 = (i.UV * .984 + .008 + float2(k % 4, k / 4)) / 4; k = min(k + 1, 15); float2 u1 = (i.UV * .984 + .008 + float2(k % 4, k / 4)) / 4; float4 s = lerp(Pic.Sample(Lin, u0), Pic.Sample(Lin, u1), frac(f)); float2 e = i.UV * 2 - 1; float a = saturate(s.a * i.A.y) * smoothstep(1, .25, dot(e, e)); float up = lerp(s.r, max(s.g, s.b), .35); float3 c = float3(.20, .23, .30) * (.30 + up) * Day() + i.C.rgb * (.12 + 1.5 * up * up); return float4(c * a, a); }
-/// a soft light: M0 place, radius, 0; M2 colour
-float4 PSSpot(SOut i) : SV_Target { float2 q = i.UV * 2 - 1; float r2 = dot(q, q); float g = exp(-r2 * 7) - .0009; float star = i.A.y * (exp(-abs(q.x) * 26 - abs(q.y) * 4.5) + exp(-abs(q.y) * 26 - abs(q.x) * 4.5)) * saturate(1 - r2); return float4(i.C.rgb * (max(g, 0) + star), 0); }
+/// a soft light: M0 place, radius, kind; M2 colour. Kinds of the lens: 1 a lamp out of focus, as the blades of the iris draw it, 2 a reflex between the glasses, 3 a streak
+float Iris(float2 q) { return max(abs(q.x), max(abs(q.x * .5 + q.y * .866), abs(q.x * .5 - q.y * .866))); }
+float4 PSSpot(SOut i) : SV_Target { float2 q = i.UV * 2 - 1; float r2 = dot(q, q);
+    if (i.A.x > 2.5) { float s = pow(saturate(1 - abs(q.x)), 2.6) * exp(-q.y * q.y * 26); return float4(i.C.rgb * s, 0); }
+    if (i.A.x > 1.5) { float3 r = Iris(q) * float3(1.07, 1.0, .94); float3 g = smoothstep(.93, .84, r) * (.22 + .78 * smoothstep(.45, .86, r)); return float4(i.C.rgb * g, 0); }
+    if (i.A.x > .5) { float r = lerp(Iris(q), sqrt(r2), .45); float3 e = r * float3(1.03, 1.0, .97); float3 g = smoothstep(.93, .80, e) * (.62 + .38 * smoothstep(.40, .86, e)) * (.9 + .1 * Noise(q * 9)); return float4(i.C.rgb * g, 0); }
+    float g = exp(-r2 * 7) - .0009; float star = i.A.y * (exp(-abs(q.x) * 26 - abs(q.y) * 4.5) + exp(-abs(q.y) * 26 - abs(q.x) * 4.5)) * saturate(1 - r2); return float4(i.C.rgb * (max(g, 0) + star), 0); }
 SOut VSArc(uint v : SV_VertexID, uint n : SV_InstanceID)
 {   // M0: from, to in pixels; M1: seed, power, thickness, branch; M2: colour
     float s = (v >> 1) / 40.0; float2 a = M0[n].xy, b = M0[n].zw, d = b - a; float l = length(d); float2 dir = d / max(l, 1), nrm = float2(-dir.y, dir.x); float tick = floor(Cam.w * 22 + M1[n].x * 7), sd = M1[n].x * 31 + tick * 13.7; float amp = l * .115 * M1[n].w; float2 at[2]; [unroll] for (int k = 0; k < 2; ++k) { float x = s + k * .02; float w = (Noise(float2(x * 5, sd)) - .5) * 1.0 + (Noise(float2(x * 13, sd + 3)) - .5) * .55 + (Noise(float2(x * 34, sd + 9)) - .5) * .25; at[k] = a + d * x + nrm * w * amp * 2 * sin(saturate(x) * PI) + nrm * sin(x * PI) * l * .10 * (Hash1(M1[n].x) - .5) * 2; } float2 e = normalize(at[1] - at[0]); float t = M1[n].z * Wide.y * (.7 + .5 * Noise(float2(s * 9, sd))); SOut o; o.Pos = Clip(at[0] + float2(-e.y, e.x) * ((v & 1) * 2.0 - 1) * t * 5, 0); o.UV = float2((v & 1) * 2.0 - 1, s); o.A = float4(M1[n].y * (.55 + .45 * Hash1(sd)), 0, 0, 0); o.C = M2[n]; return o;
@@ -280,8 +312,10 @@ float4 PSBlur(QOut i) : SV_Target { float4 c = 0; float s = 0; [unroll] for (int
 float3 Curve(float3 x) { x *= .60; return saturate((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14)); }
 float4 PSFinal(QOut i) : SV_Target
 {
-    float4 c = Src.Sample(Lin, i.UV); c.rgb = max(c.rgb, 0); float a = saturate(c.a); float m = max(c.r, max(c.g, c.b)), extra = max(0, m - 1.75 * a); /* fire has no body: what is brighter than its cover is light, and it covers as much as it shines */
+    float4 c = Src.Sample(Lin, i.UV); float blur = F1.x * smoothstep(-4, 5, i.UV.y * Size.y / Cam.z - Cam.y / Cam.z + 6);
+    if (blur > .25) { [unroll] for (int k = 0; k < 10; ++k) { float t = k * 2.4, r = sqrt((k + .5) / 10) * blur; c += Src.SampleLevel(Lin, i.UV + float2(cos(t), sin(t)) * r * Size.zw, 0); } c /= 11; }
+    c.rgb = max(c.rgb, 0) * F0.w; float a = saturate(c.a); float m = max(c.r, max(c.g, c.b)), extra = max(0, m - 1.75 * a); /* fire has no body: what is brighter than its cover is light, and it covers as much as it shines */
     float ae = a + (1 - a) * pow(1 - exp(-extra * .95), 1 / 1.45); float3 rgb = ae > .003 ? pow(Curve(c.rgb / ae), 1 / 2.2) * ae : 0;
-    float3 g = F0.y > .5 ? Halo.Sample(Lin, i.UV).rgb * .20 + Halo2.Sample(Lin, i.UV).rgb * .17 : 0; float gm = max(g.r, max(g.g, g.b)); g *= pow(1 - exp(-gm), 1 / 1.7) / max(gm, 1e-4); rgb = rgb + g * (1 - rgb); float al = max(ae, max(rgb.r, max(rgb.g, rgb.b))); /* premultiplied: the light may not be brighter than its cover */
-    float2 e = min(i.UV, 1 - i.UV) * Size.xy; float edge = smoothstep(0, 46 * Wide.y, e.x) * smoothstep(0, 60 * Wide.y, i.UV.y * Size.y) * smoothstep(0, 3, (1 - i.UV.y) * Size.y); return float4(rgb, al) * edge * F0.x;
+    float2 fr = (i.UV - .5) * .0022; float3 g = F0.y > .5 ? float3(Halo.Sample(Lin, i.UV - fr).r, Halo.Sample(Lin, i.UV).g, Halo.Sample(Lin, i.UV + fr).b) * .20 + float3(Halo2.Sample(Lin, i.UV - fr * 2).r, Halo2.Sample(Lin, i.UV).g, Halo2.Sample(Lin, i.UV + fr * 2).b) * .17 : 0; float gm = max(g.r, max(g.g, g.b)); g *= pow(1 - exp(-gm), 1 / 1.7) / max(gm, 1e-4); rgb = rgb + g * (1 - rgb); float al = max(ae, max(rgb.r, max(rgb.g, rgb.b))); /* premultiplied: the light may not be brighter than its cover */
+    float2 e = min(i.UV, 1 - i.UV) * Size.xy; float edge = smoothstep(0, 46 * Wide.y, e.x) * smoothstep(0, 60 * Wide.y, i.UV.y * Size.y) * smoothstep(0, 3, (1 - i.UV.y) * Size.y); if (F0.z > .5) edge = 1; /* the window ends where the screen ends */ return float4(rgb, al) * edge * F0.x;
 }

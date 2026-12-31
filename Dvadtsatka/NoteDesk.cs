@@ -7,7 +7,7 @@ using System.Windows.Threading;
 namespace Dvadtsatka;
 
 /// <summary>What the notes ask of the pets.</summary>
-internal enum Chore { Take, Bring, Soon, Wave, Point, Hold, Cheer, Choose, Found, Open, /* something is dragged over the box; it is over */ Offer, Release, /* the fan of favourites is open */ Fan }
+internal enum Chore { Take, Bring, Soon, Wave, Point, Hold, Cheer, Choose, Found, Open, /* something is dragged over the box; it is over */ Offer, Release, /* the fan of favourites is open */ Fan, /* what was dropped is a favourite now; it was one already; it cannot be one */ Got, Had, Miss }
 internal interface IPetHands
 {
     /// <summary>Nobody is on the screen.</summary>
@@ -51,7 +51,7 @@ internal sealed class NoteDesk : IDisposable
     /// <summary>Above a pet, or in the upper third of the screen when nobody is here.</summary>
     private (Rect Card, Rect Area, double Scale, Point? Light) Above(string? kind, double w, double h) => kind is not null && pets.Where(kind) is { } b ? Above(b, pets.Lamp(kind), w, h) : Middle(w, h);
     private (Rect, Rect, double, Point?) Middle(double w, double h) { var (a, k) = Screen_(Cursor); return (new(a.X + (a.Width - w) / 2, a.Y + a.Height * .34 - h, w, h), a, k, null); }
-    private (Rect, Rect, double, Point?) Above(Rect body, Point? lamp, double w, double h)
+    internal (Rect, Rect, double, Point?) Above(Rect body, Point? lamp, double w, double h)
     {
         var mid = new Point(body.X + body.Width / 2, body.Y + body.Height / 2); var (a, k) = Screen_(mid); double cx = mid.X / k, top = body.Top / k - 12; var r = new Rect(cx - w / 2, top - h, w, h); if (top - 210 < a.Top) { bool right = a.Right - body.Right / k > body.Left / k - a.Left; r = new(right ? body.Right / k + 14 : body.Left / k - 14 - w, Math.Max(a.Top + 8, mid.Y / k - h / 2), w, h); } return (r, a, k, lamp is { } l ? new(l.X / k, l.Y / k) : null);
     }

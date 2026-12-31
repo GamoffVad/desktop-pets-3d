@@ -57,7 +57,7 @@ internal sealed class GuestBrain : Mind
         switch (c)
         {
             case Chore.Hold or Chore.Fan or Chore.Open or Chore.Offer or Chore.Bring or Chore.Found: holding = true; holdLet = c is Chore.Bring or Chore.Found ? 6 : -1; holdKey = c == Chore.Fan ? "fan" : c is Chore.Bring or Chore.Found ? "bring" : c == Chore.Open ? "notes" : "hold"; if (!Pick("hold")) Pick("idle"); Say(holdKey, holdKey switch { "fan" => "Выбирайте!", "bring" => "Пора!", "notes" => "Заметки", _ => "" }); break;
-            case Chore.Cheer: Feel(Mood.Happy, 6); Say("cheer", ""); if (For("cheer") is { } h) { act = new("cheer", "", h.Name, 0, "", 0, "star", 0, false); actAt = 0; said = true; signed = false; Set(h, .2f, false); } else { vz = 150; Sign("star", 4); } break;
+            case Chore.Miss: Sign("ask"); break; case Chore.Cheer or Chore.Got: Feel(Mood.Happy, 6); Say("cheer", ""); if (For("cheer") is { } h) { act = new("cheer", "", h.Name, 0, "", 0, "star", 0, false); actAt = 0; said = true; signed = false; Set(h, .2f, false); } else { vz = 150; Sign("star", 4); } break;
             default: Say(c == Chore.Soon ? "soon" : "wave", ""); if (For("wave") is { } w) { act = new("wave", "", w.Name, 0, "", 0, "", 0, false); actAt = 0; said = signed = true; Set(w, .2f, false); } else { squashV = 3; Sign(c == Chore.Soon ? "bang" : "star"); } break;
         }
         moment = ready; momentAt = .45f;

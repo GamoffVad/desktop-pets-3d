@@ -265,7 +265,7 @@ internal static partial class FeastCheck
         var play = new SnowPlay(3);
         var air = new Air();
         SnowBed bed = default;
-        for (int i = 0; i <= 160; i++) bed = heap.Step(pets, area, i * .1, false);
+        for (int i = 0; i <= 160; i++) bed = heap.Step(pets, area, i * .1);
         if (bed.High != SnowHeap.High) throw new InvalidOperationException("Heap warmup");
         var original = bed;
         renderer.Resize(W, H, desktop: true);
@@ -277,7 +277,7 @@ internal static partial class FeastCheck
             pet.At = new(area.Item1 + x, 480 - 320 * MathF.Sin(frames * MathF.PI / 12));
             pet.Dragged = frames < 2;
             pet.Stands = frames == 0 || frames == 7;
-            bed = heap.Step(pets, area, 16 + frames / 60.0, false);
+            bed = heap.Step(pets, area, 16 + frames / 60.0);
             if (bed != original) throw new InvalidOperationException("Heap moved while throwing");
             air.DesktopSnow(bed, pets, play, 1, 17, true);
             if (air.Steps.Count != 0) throw new InvalidOperationException("Footprint in mid-air");

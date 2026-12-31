@@ -58,7 +58,6 @@ def pixels(code):
     k = code.index('        if (geometry != rect', j)
     m = code.index('/// <summary>Snow, the tree', k)
     return code[:i] + '''
-    [DllImport("user32.dll")] private static extern bool ShowWindow(nint w, int c);
     private readonly LayeredWindow bitmap;
     private (int X, int Y, int W, int H)? geometry;
     private SnowRect? previous, current, dirty;
@@ -78,7 +77,7 @@ def pixels(code):
     }
 ''' + code[j:k] + '''
     }
-    public void Show(bool on) => ShowWindow(Handle, on ? 4 : 0);
+    public void Show(bool on) => Native.Appear(Handle, on);
     public void SwitchToBitmap() { }
     public void Dispose() { bitmap.Free(); bitmap.Destroy(); }
 }
@@ -247,8 +246,7 @@ def probe(code):
     """Run the normal WPF app, pets and desktop layers with hidden test windows."""
     code = pets(code)
     code = code.replace('tray = new Tray(ear.Handle, "Питомцы");', '').replace('Keys(true);', '')
-    code = code.replace('ShowWindowAsync(Handle, on ? 4 : 0)', 'ShowWindowAsync(Handle, 0)')
-    code = code.replace('ShowWindow(Handle, on ? 4 : 0)', 'ShowWindow(Handle, 0)')
+    code = code.replace('Native.Appear(Handle, on)', 'Native.Appear(Handle, false)')
     code = code.replace('Native.FullScreen(win.Handle)', 'false').replace('Native.FullScreen(front.Handle)', 'false')
     return code
 

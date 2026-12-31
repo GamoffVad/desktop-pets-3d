@@ -46,6 +46,18 @@ internal static class Native
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(POINT p); [DllImport("user32.dll")] private static extern nint GetTopWindow(nint w); [DllImport("user32.dll")] private static extern nint GetWindow(nint w, uint c); [DllImport("user32.dll", EntryPoint = "GetWindowTextLengthW")] private static extern int TextLength(nint w); [DllImport("user32.dll")] private static extern nint GetAncestor(nint w, uint f);
     internal static nint Above(nint w) => GetWindow(w, 3); internal static bool Seen(nint w) => IsWindowVisible(w); internal static bool IsTop(nint w) => (GetWindowLongPtr(w, -20) & 8) != 0; /// <summary>The next window below that is on the screen.</summary>
     internal static nint Under(nint w) { int i = 0; do w = GetWindow(w, 2); while (w != 0 && !IsWindowVisible(w) && ++i < 4000); return w; }
+    /// <summary>A menu, a note, the settings or a dialog of this program: what the person reads and presses. The pets and the snow have window classes of their own.</summary>
+    internal static bool Page(nint w)
+    {
+        if (!IsWindowVisible(w)) return false; GetWindowThreadProcessId(w, out uint p); if (p != Environment.ProcessId) return false;
+        var name = new char[64]; int n = GetClassName(w, name, 64); string s = new string(name, 0, n); return s.StartsWith("HwndWrapper[", StringComparison.Ordinal) || s == "#32770" || s == "#32768";
+    }
+    /// <summary>The lowest of these windows among those that lie above all others, or 0.</summary>
+    internal static nint LowestPage() { nint low = 0, w = GetTopWindow(0); for (int i = 0; w != 0 && i < 4000 && IsTop(w); i++, w = GetWindow(w, 2)) if (Page(w)) low = w; return low; }
+    /// <summary>Does the first window lie somewhere above the second?</summary>
+    internal static bool Over(nint a, nint b) { int i = 0; for (nint x = GetWindow(b, 3); x != 0 && i < 4000; x = GetWindow(x, 3), i++) if (x == a) return true; return false; }
+    /// <summary>Shows or hides a window without moving it among the others: ShowWindow would lay it on top.</summary>
+    internal static void Appear(nint w, bool on) => SetWindowPos(w, 0, 0, 0, 0, 0, on ? 0x4057u : 0x4097u);
     internal static nint Foreground => GetForegroundWindow(); internal static bool ForegroundIsMine { get { nint f = GetForegroundWindow(); if (f == 0) return false; GetWindowThreadProcessId(f, out uint p); return p == Environment.ProcessId; } } internal static nint WindowAtCursor => GetAncestor(WindowFromPoint(Cursor), 2);
     /// <summary>The person looks at the bare desktop: it has the focus and no window of a program lies above it.</summary>
     internal static bool DesktopInFront
@@ -130,7 +142,6 @@ internal sealed unsafe class LayeredWindow
         public Native.RECT* Dirty;
     }
     [DllImport("user32.dll")] private static extern bool UpdateLayeredWindowIndirect(nint w, ref LayerInfo info);
-    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint w, int c);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint w);
     [DllImport("user32.dll")] private static extern nint LoadCursor(nint i, nint n);
     [DllImport("user32.dll")] internal static extern nint SetCapture(nint w);
@@ -199,7 +210,7 @@ internal sealed unsafe class LayeredWindow
             renew = !UpdateLayeredWindow(Handle, 0, ref at, ref size, dc, ref zero, 0, ref blend, 2);
         return !renew;
     }
-    public void Show(bool on) => ShowWindowAsync(Handle, on ? 4 : 0);
+    public void Show(bool on) => Native.Appear(Handle, on);
     public void Free() { if (dib != 0) { SelectObject(dc, old); DeleteObject(dib); } DeleteDC(dc); }
     public void Destroy() => DestroyWindow(Handle);
 }

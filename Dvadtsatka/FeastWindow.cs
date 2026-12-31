@@ -101,7 +101,7 @@ internal sealed unsafe class SnowSheet : IDisposable
         if (geometry != rect && Native.SetWindowPos(Handle, 0, left, top, W, H, 0x0014 | 0x4000)) geometry = rect;
         chain!.Present(0, PresentFlags.None).CheckError();
     }
-    public void Show(bool on) => ShowWindow(Handle, on ? 4 : 0);
+    public void Show(bool on) => Native.Appear(Handle, on);
     public void SwitchToBitmap()
     {
         if (bitmap != null) return;
@@ -157,6 +157,7 @@ internal sealed class SnowLayer : IDisposable
 
     private void Run()
     {
+        bool whole = false, ending = false; var ground = new Air(); // the story lies in the snow of the whole screen; that snow stays when the story goes
         var watch = Stopwatch.StartNew(); using var r = new FeastRenderer(); using var back = new SnowSheet(r.Device, "Снег за питомцами"); using var front = new SnowSheet(r.Device, "Снег перед питомцами"); var story = new Story(r) { Noise = (n, x, l) => Noise?.Invoke(n, x, l) }; var a = new Air(); using var grip = new SnowGrip(); var play_ = play0; play_.Noise = (n, x, l) => Noise?.Invoke(n, x, l); play_.Tell = crew.Snow; SnowBed bed = default; List<Seen> seen = []; grip.Down = p => { Sounds.Asked(); play_.Take(bed, p, clockNow()); }; grip.Up = () => play_.Let(bed, seen, clockNow()); double clockNow() => watch.Elapsed.TotalSeconds; var clock = watch; double last = 0, order = -1, empty = 0, born = clock.Elapsed.TotalSeconds, gone = -1, second = 0, spent = 0, tick = 1 / 60.0, wake = 0; int frames = 0, skip = 0; bool shown = false, away = false; Duet? play = null; (Seen R, Seen V, Seen C)? cast = null; int left = 0, top = 0, w = 0, h = 0; float scale = 1;
         crew.WinterReady = true;
         int badFrames = 0, slowFrames = 0;
@@ -195,14 +196,14 @@ internal sealed class SnowLayer : IDisposable
             double t = clock.Elapsed.TotalSeconds; tick += (Math.Clamp(t - wake, .003, .04) - tick) * .03; wake = t; var (d, all, now) = crew.Look(); if (d is not { Kind: Duo.Feast or Duo.Snow }) d = null; seen = all;
             if (Hidden) { play_.Rest(); grip.Cover(play_, default, false); if (shown) { back.Show(false); front.Show(false); shown = false; Tell(); } if ((empty += t - last) > 4) return; last = t; Thread.Sleep(100); continue; }
             Seen? Who(string id) => all.FirstOrDefault(s => s.Id == id);
-            if (d is { T0: not null } && d != play && Who("robot") is { } r0 && Who("navigator") is { } v0 && Who("rover") is { } c0) { play = d; story.Again(); gone = -1; cast = (r0, v0, c0); var ar = c0.Area; float q = c0.Px, mid = d.Meet + d.Side * (Story.HomeX - Story.NavX) / 2 * q; scale = (float)Native.Scale((int)d.Meet, (int)c0.At.Y); w = (int)Math.Min(ar.R - ar.L, Math.Max(2 * (Story.NavX + Story.HomeX + 170) / 2 * q + 60, 1100 * scale)); h = (int)(ar.B - ar.T); left = (int)Math.Clamp(mid - w / 2f, ar.L, ar.R - w); top = (int)ar.T; }
+            if (d is { T0: not null } && d != play && Who("robot") is { } r0 && Who("navigator") is { } v0 && Who("rover") is { } c0) { play = d; story.Again(); gone = -1; cast = (r0, v0, c0); var ar = c0.Area; whole = MathF.Abs(c0.At.Y + c0.Feet - ar.B) < 4 * c0.Px; ending = false; float q = c0.Px, mid = d.Meet + d.Side * (Story.HomeX - Story.NavX) / 2 * q; scale = (float)Native.Scale((int)d.Meet, (int)c0.At.Y); w = whole ? (int)(ar.R - ar.L) : (int)Math.Min(ar.R - ar.L, Math.Max(2 * (Story.NavX + Story.HomeX + 170) / 2 * q + 60, 1100 * scale)); h = (int)(ar.B - ar.T); left = (int)Math.Clamp(mid - w / 2f, ar.L, ar.R - w); top = (int)ar.T; }
             float rate = (float)(1 / tick);
             int goal = back.UsesBitmap ? 60 : play is not null || play_.Busy ? 120 : 60;
             int every = Math.Max(1, (int)MathF.Round(rate / goal)); if (Ms > 9 && every < 2 && rate > 70) every = 2; if (++skip < every) continue; skip = 0; double dt = t - last; last = t;
             if (t - order > .25) { order = t; bool full = back.Handle != 0 && Native.FullScreen(front.Handle); if (full != away) { away = full; if (full) { play_.Rest(); grip.Cover(play_, default, false); } back.Show(!away && shown); front.Show(!away && shown); } Tell(); } if (away) { Thread.Sleep(150); if (play is not null && d is null) play = null; continue; }
             if (play is not null)
             {
-                State = play.Kind.ToString(); if (d == play) { if (Who("robot") is { } x && Who("navigator") is { } y && Who("rover") is { } z) cast = (x, y, z); } else if (gone < 0) gone = t; var (rr, vv, cc) = cast!.Value; float at = (float)(now - play.T0!.Value); a.Middle = 0; story.Fill(a, play, Math.Max(0, at), rr, vv, cc, now, new(left, top), w, h, scale); if (gone >= 0) { a.Fade *= Math.Clamp(1 - (float)(t - gone) / .9f, 0, 1); if (t - gone > .9 || at >= play.Length) { play = null; born = t; play_.Rest(); grip.Cover(play_, default, false); heap = new(); continue; } } empty = 0; bed = new(left + a.X + a.Middle * a.Q, top + a.Y, a.Q, a.Half, gone >= 0 ? 0 : a.Drift, cc.Area); if (gone >= 0) play_.Let(bed, all, t); Play(new(Native.Cursor.X, Native.Cursor.Y), all, now, t, true);
+                State = play.Kind.ToString(); if (d == play) { if (Who("robot") is { } x && Who("navigator") is { } y && Who("rover") is { } z) cast = (x, y, z); } else if (gone < 0) gone = t; var (rr, vv, cc) = cast!.Value; float at = (float)(now - play.T0!.Value); a.Middle = 0; story.Fill(a, play, Math.Max(0, at), rr, vv, cc, now, new(left, top), w, h, scale); bool stays = whole && Winter > 0; var near = stays ? all.Where(s => s.Area == cc.Area).Take(8).ToArray() : []; stays &= near.Length > 0; SnowBed desk = stays ? heap.Step(near, cc.Area, t, true) : default; if (whole) a.Spread(w, desk.High); if (stays) a.Fade *= Math.Clamp(at / 1.2f, 0, 1); if (gone >= 0) { a.Fade *= Math.Clamp(1 - (float)(t - gone) / .9f, 0, 1); if (t - gone > .9 || at >= play.Length) { play = null; play_.Rest(); grip.Cover(play_, default, false); if (!stays) { heap = new(); born = t; } continue; } } empty = 0; bed = new(left + a.X + a.Middle * a.Q, top + a.Y, a.Q, a.Half, gone >= 0 && !stays ? 0 : a.Drift, cc.Area); if (gone >= 0) play_.Let(bed, all, t); Play(new(Native.Cursor.X, Native.Cursor.Y), all, now, t, true); if (stays && a.Fade < .999f) { if (at > 2 && !ending) { ending = true; born = t; } ground.DesktopSnow(desk, near, play_, scale, (float)(t - born), Winter > 1); ground.Active = null; play_.Fill(ground, new(left, top), near, t, now); a.Under = ground; }
             }
             else if (Winter > 0 && all.Count > 0 && d is null)
             {   // a little snow round the pets only
@@ -215,7 +216,7 @@ internal sealed class SnowLayer : IDisposable
                 left = (int)ar.L; top = (int)ar.T;
                 w = Math.Max(1, (int)ar.R - left); h = Math.Max(1, (int)ar.B - top);
                 scale = (float)Native.Scale(left + w / 2, top + h / 2);
-                bed = heap.Step(near, ar, t, play_.Held is not null);
+                bed = heap.Step(near, ar, t);
                 a.DesktopSnow(bed, near, play_, scale, (float)(t - born), Winter > 1);
                 empty = 0;
                 Play(new(Native.Cursor.X, Native.Cursor.Y), near, now, t, false);

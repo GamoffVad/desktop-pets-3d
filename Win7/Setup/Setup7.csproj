@@ -9,7 +9,7 @@
     <AssemblyName>Ustanovshchik</AssemblyName>
     <AssemblyTitle>Установка питомцев</AssemblyTitle>
     <Product>Двадцатка, Навигатор и Ровер</Product>
-    <Version>1.6.6</Version>
+    <Version>1.7.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>../../Ustanovshchik/Assets/icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>

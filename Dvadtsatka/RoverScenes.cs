@@ -49,7 +49,7 @@ internal sealed partial class RoverBrain
 
     private void RunScene(float dt)
     {
-        if (scene is not { } s || Dragged) return; if (Attend && s != RoverScene.Wake) { EndScene(); return; } if (s == RoverScene.Together) { Together(dt); return; } was = at; at += dt; float len = LengthOf(s); if (s == RoverScene.Type) { typedFor = Math.Max(typedFor, demo ? 0 : at + 2 - (time - lastKey)); len = typedFor + 2.2f; }
+        if (scene is not { } s || Dragged) return; if (Attend && s != RoverScene.Wake && !serving) { EndScene(); return; } /* it attends to the fan while it holds the lid */ if (s == RoverScene.Together) { Together(dt); return; } was = at; at += dt; float len = LengthOf(s); if (s == RoverScene.Type) { typedFor = Math.Max(typedFor, demo ? 0 : at + 2 - (time - lastKey)); len = typedFor + 2.2f; }
         if (s == RoverScene.Delivery) len = arrived >= 0 ? arrived + 10.6f : 24; if (Lasts(s) is >= 0 and var until) len = until; if (at >= len) { EndScene(); if (s == RoverScene.Type) typedAll = 0; return; }
         b.Smile = .10f; b.Open = .95f; b.LookAt = You;
         switch (s)

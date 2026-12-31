@@ -52,13 +52,18 @@ internal sealed class SnowPlay(int seed = 0)
         if (b.Man >= 0 && (Above(b) is not { } m || Above(m) is null)) b.Man = -1;
     }
 
-    /// <summary>Is there snow or a ball under this point?</summary>
-    public bool Over(SnowBed g, Vector2 p) => g.Has(p) || Balls.Any(b => b.Lies && Vector2.Distance(b.P, p) < b.R * g.Q + 3);
+    // The snow lies from one edge of the screen to the other, over the lower edge of the windows there. The mouse takes it only close to the pets, or nobody could press a button beside it.
+    internal readonly List<(int L, int R)> Reach = [];
+    private void Reached(SnowBed g, IReadOnlyList<Seen> pets)
+    {
+        Reach.Clear(); foreach (var p in pets) { if (p.Area != g.Area || g.Y - p.At.Y - p.Feet > 150 * g.Q) continue; float half = p.Wide * p.Px + 45 * g.Q; Reach.Add(((int)MathF.Floor((p.At.X - half) / 16) * 16, (int)MathF.Ceiling((p.At.X + half) / 16) * 16)); }
+    }
+    internal bool Near(float x) { foreach (var s in Reach) if (x >= s.L && x <= s.R) return true; return false; }
     /// <summary>The button goes down: takes the ball that lies there or a handful of snow.</summary>
     public bool Take(SnowBed g, Vector2 p, double t)
     {
         if (Held is not null) return true; var b = Balls.Where(b => b.Lies).OrderBy(b => Vector2.Distance(b.P, p)).FirstOrDefault(b => Vector2.Distance(b.P, p) < b.R * g.Q + 4);
-        if (b is null) { if (!g.Has(p)) return false; if (Balls.Count >= 14) Balls.Remove(Balls.Where(x => x.Lies && x.On is null && Above(x) is null).MinBy(x => x.Seen) ?? Balls[0]); b = new() { P = new(p.X, g.Floor(p.X) - Low(Least) * g.Q), Born = t }; Balls.Add(b); Sound("snow_scoop", g, p, .8f); }
+        if (b is null) { if (!g.Has(p) || !Near(p.X)) return false; if (Balls.Count >= 14) Balls.Remove(Balls.Where(x => x.Lies && x.On is null && Above(x) is null).MinBy(x => x.Seen) ?? Balls[0]); b = new() { P = new(p.X, g.Floor(p.X) - Low(Least) * g.Q), Born = t }; Balls.Add(b); Sound("snow_scoop", g, p, .8f); }
         b.Held = true; b.On = null; b.Man = -1; b.Lies = b.Up = false; b.V = default; b.Seen = t; hand = default; cursor = p; Held = b; return true;
     }
     /// <summary>The button goes up: the ball flies as fast as the hand was.</summary>
@@ -75,7 +80,7 @@ internal sealed class SnowPlay(int seed = 0)
     public void Step(SnowBed g, Vector2 mouse, IReadOnlyList<Seen> pets, double t, double now, bool calm)
     {
         float dt = last < 0 ? 1 / 60f : (float)Math.Clamp(t - last, .0005, .05); last = t; float q = g.Q; var v = (mouse - cursor) / dt; cursor = mouse; hand = Vector2.Lerp(hand, v, 1 - MathF.Exp(-dt / .035f));
-        if (Held is { } h) Carry(h, g, mouse, dt, t);
+        Reached(g, pets); if (Held is { } h) Carry(h, g, mouse, dt, t);
         for (int i = Balls.Count - 1; i >= 0; i--) { var b = Balls[i]; if (!b.Held && !b.Lies && !Fly(b, g, pets, dt, t, now)) Balls.RemoveAt(i); else if (b.Lies) { Stand(b, g, dt); if (t - b.Seen > (b.On is not null || Above(b) is not null ? 3600 : b.R < 9 ? 60 : 900) && (b.R -= dt * 2.2f) < 2) Balls.RemoveAt(i); } } // one that is forgotten melts
         for (int i = bits.Count - 1; i >= 0; i--) { var b = bits[i]; b.V.Y += Gravity * q * dt; b.P += b.V * dt; b.Turn += b.Spin * dt; float y = g.Floor(b.P.X) - b.R * .6f * q; if (b.P.Y > y) { b.P.Y = y; b.V = new(b.V.X * .3f, -b.V.Y * .12f); b.Spin *= .3f; } if (t - b.T > 2.4) bits.RemoveAt(i); } bursts.RemoveAll(b => t - b.T > 1.6);
         foreach (var (id, c) in caps.ToArray()) { var o = pets.FirstOrDefault(x => x.Id == id); if (o is null || t - c.T > Shaken + 1.7) { caps.Remove(id); continue; } if (!c.Off && t - c.T > Shaken) { caps[id] = c with { Off = true }; var p = o.Where(now) + o.Crown; bursts.Add(new(p, t, 9 + 7 * c.K, rnd.Next(2) * 2 - 1, false)); Sound("snow_slide", g, p, .55f); } }
@@ -162,32 +167,27 @@ internal sealed unsafe class SnowGrip : IDisposable
     /// <summary>Lays the window over the snow. Cheap when nothing has changed.</summary>
     public void Cover(SnowPlay play, SnowBed g, bool on)
     {
-        if (!on || g.High < 3 && !play.Balls.Any(b => b.Lies)) { if (shown && play.Held is null) { shown = false; hash = 0; win.Show(false); } return; } if (play.Held is not null) return; // the button is down: all moves come here anyway
-        float half = g.High < 3 ? 0 : (g.Half - 12) * g.Q, l = g.X - half, r = g.X + half, t = g.Y - (10 + g.High) * g.Q, b_ = g.Y; foreach (var b in play.Balls) if (b.Lies) { float k = b.R * g.Q + 3; l = Math.Min(l, b.P.X - k); r = Math.Max(r, b.P.X + k); t = Math.Min(t, b.P.Y - k); }
-        int x = (int)Math.Max(l, g.Area.L), y = (int)Math.Max(t, g.Area.T), w = (int)(Math.Min(r, g.Area.R) - x), h = (int)(b_ - y); if (w < 4 || h < 4) return; var c = new HashCode(); c.Add(x); c.Add(y); c.Add(w); c.Add(h); c.Add((int)g.High); foreach (var b in play.Balls) if (b.Lies) { c.Add((int)b.P.X); c.Add((int)(b.R * 2)); } int now = c.ToHashCode(); if (now == hash && shown) return; hash = now;
-        win.Resize(w, h); var bits = (uint*)win.Bits; for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) bits[j * w + i] = play.Over(g, new(x + i, y + j)) ? 0x01000000u : 0; win.Present(x, y); if (!shown) { shown = true; win.Show(true); }
+        bool snow = g.High >= 3 && play.Reach.Count > 0; if (!on || !snow && !play.Balls.Any(b => b.Lies)) { if (shown && play.Held is null) { shown = false; hash = 0; win.Show(false); } return; } if (play.Held is not null) return; // the button is down: all moves come here anyway
+        float l = float.MaxValue, r = float.MinValue, t = g.Y - (10 + g.High) * g.Q; if (snow) foreach (var s in play.Reach) { l = Math.Min(l, s.L); r = Math.Max(r, s.R); } foreach (var b in play.Balls) if (b.Lies) { float k = b.R * g.Q + 3; l = Math.Min(l, b.P.X - k); r = Math.Max(r, b.P.X + k); t = Math.Min(t, b.P.Y - k); }
+        int x = (int)Math.Max(l, g.Area.L), y = (int)Math.Max(t, g.Area.T), w = (int)(Math.Min(r, g.Area.R) - x), h = (int)(g.Y - y); if (w < 4 || h < 4) return; var c = new HashCode(); c.Add(x); c.Add(y); c.Add(w); c.Add(h); c.Add((int)g.High); if (snow) foreach (var s in play.Reach) { c.Add(s.L); c.Add(s.R); } foreach (var b in play.Balls) if (b.Lies) { c.Add((int)b.P.X); c.Add((int)(b.R * 2)); } int now = c.ToHashCode(); if (now == hash && shown) return; hash = now;
+        win.Resize(w, h); var bits = (uint*)win.Bits; for (int i = 0; i < w * h; i++) bits[i] = 0;
+        if (snow) for (int i = 0; i < w; i++) { if (!play.Near(x + i)) continue; for (int j = Math.Max(0, (int)(g.Top(x + i) - 3 * g.Q) - y); j < h; j++) bits[j * w + i] = 0x01000000u; }
+        foreach (var b in play.Balls) if (b.Lies) { float k = b.R * g.Q + 3; for (int j = Math.Max(0, (int)(b.P.Y - k) - y); j < Math.Min(h, b.P.Y + k - y); j++) for (int i = Math.Max(0, (int)(b.P.X - k) - x); i < Math.Min(w, b.P.X + k - x); i++) if (Vector2.Distance(b.P, new(x + i, y + j)) < k) bits[j * w + i] = 0x01000000u; }
+        win.Present(x, y); if (!shown) { shown = true; win.Show(true); }
     }
     public void Dispose() { win.Free(); win.Destroy(); }
 }
 
-/// <summary>The little heap that lies beside the pets between the stories: it grows, stays where it is, and grows anew elsewhere when the pets have gone away or stand in it.</summary>
+/// <summary>The low snow along the lower edge of the screen, from one side to the other. It grows slowly and stays; on another screen it grows anew.</summary>
 internal sealed class SnowHeap
 {
-    private float x, high; private bool placed, leaving; private double last = -1, since; internal const float Half = 74, High = 7;
-    public SnowBed Step(IReadOnlyList<Seen> pets, (float L, float T, float R, float B) area, double t, bool held)
-    {
-        float dt = last < 0 ? 0 : (float)Math.Clamp(t - last, 0, .1); last = t;
+    private float high, q, other; private double last = -1; private (float L, float T, float R, float B) place; internal const float High = 7, Beyond = 130; /* centimetres outside the screen, so that no end of it is seen */
+    public SnowBed Step(IReadOnlyList<Seen> pets, (float L, float T, float R, float B) area, double t, bool story = false)
+    {   // story: the pets have other sizes for a while
+        float dt = last < 0 ? 0 : (float)Math.Clamp(t - last, 0, .1); last = t; if (area != place) { place = area; high = 0; }
         var one = pets.OrderBy(p => p.Id == "rover" ? 0 : p.Id == "navigator" ? 1 : 2).ThenBy(p => p.Id, StringComparer.Ordinal).First();
-        float q = one.Px, y = area.B, far = float.MaxValue;
-        var bed = new SnowBed(x, y, q, Half, high, area);
-        bool on = false;
-        foreach (var p in pets)
-        {
-            far = Math.Min(far, MathF.Abs(p.At.X - x) / q);
-            on |= bed.Touches(p) && MathF.Abs(p.At.X - x) < p.Wide * p.Px + 24 * q;
-        }
-        if (placed && !held && !leaving) { if (x < area.L || x > area.R || far > 300 || on) { if ((since += dt) > (on ? 5 : 8) || x < area.L || x > area.R) leaving = true; } else since = 0; }
-        if (!placed || leaving && high < .3f) { float l = pets.Min(p => p.At.X - p.Wide * p.Px), r = pets.Max(p => p.At.X + p.Wide * p.Px), gap = (Half - 14) * q; x = l - area.L > area.R - r ? l - gap : r + gap; x = Math.Clamp(x, area.L + (Half - 20) * q, Math.Max(area.L + (Half - 20) * q, area.R - (Half - 20) * q)); placed = true; leaving = false; since = 0; }
-        high = Math.Clamp(high + (leaving ? -11 : 1.9f * (1.1f - high / High)) * dt, 0, High); return new(x, y, q, Half, high, area);
+        other = story || q > 0 && MathF.Abs(one.Px / q - 1) < .12f ? 0 : other + dt; if (q <= 0 || other > 1) { q = one.Px; other = 0; } // a little change of the size does not stir all the snow
+        high = Math.Clamp(high + 1.9f * (1.1f - high / High) * dt, 0, High); return new((area.L + area.R) / 2, area.B, q, Half(area.R - area.L, q), high, area);
     }
+    internal static float Half(float width, float q) => width / 2 / q + Beyond;
 }
